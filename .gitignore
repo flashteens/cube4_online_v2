@@ -1,0 +1,40 @@
+# Legacy migration notes (private, not part of the open-source distribution)
+docs/migration_*.md
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data & logs
+server/data/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Test & coverage
+coverage/
+.nyc_output/
+
+# Tooling & IDE caches
+.vite/
+.turbo/
+.cache/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

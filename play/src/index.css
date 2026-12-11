@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Inter", "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  }
+}
+
+@keyframes cube4-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  15% {
+    transform: translateX(0%);
+  }
+  85% {
+    transform: translateX(var(--marquee-offset, -50%));
+  }
+  100% {
+    transform: translateX(var(--marquee-offset, -50%));
+  }
+}
+
+.cube4-marquee-text {
+  animation: cube4-marquee var(--marquee-duration, 5s) linear forwards;
+}

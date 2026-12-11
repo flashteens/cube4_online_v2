@@ -1,0 +1,38 @@
+{
+  "name": "cube4-online",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Cube4 Online — Original real-time 2–20 player card game by FlashTeens",
+  "author": "FlashTeens",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "play",
+    "website"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --workspace=@cube4/server",
+    "dev:play": "npm run dev --workspace=@cube4/play",
+    "dev:website": "npm run dev --workspace=@cube4/website",
+    "start:server": "npm run start --workspace=@cube4/server",
+    "start:unified": "node server/dist/index.js --unified",
+    "build": "npm run build --workspace=@cube4/shared && npm run build --workspace=@cube4/server && npm run build --workspace=@cube4/play && npm run build --workspace=@cube4/website",
+    "typecheck": "npm run typecheck --workspace=@cube4/shared && npm run typecheck --workspace=@cube4/server && npm run typecheck --workspace=@cube4/play && npm run typecheck --workspace=@cube4/website",
+    "test": "npm run test --workspace=@cube4/shared && npm run test --workspace=@cube4/server && npm run test --workspace=@cube4/play && npm run test --workspace=@cube4/website",
+    "synthesize:sfx": "tsx scripts/synthesize-sfx.ts",
+    "sync:assets": "tsx scripts/sync-assets.ts",
+    "broadcast": "npm run broadcast --workspace=@cube4/server --"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "lamejs": "^1.2.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  }
+}

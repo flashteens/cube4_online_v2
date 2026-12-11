@@ -1,0 +1,25 @@
+{
+  "name": "@cube4/server",
+  "version": "2.0.0",
+  "private": true,
+  "author": "FlashTeens",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "broadcast": "tsx src/cli/broadcast.ts"
+  },
+  "dependencies": {
+    "@cube4/shared": "*",
+    "vitest": "5.1.2",
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.13"
+  }
+}

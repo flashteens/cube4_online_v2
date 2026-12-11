@@ -1,0 +1,25 @@
+{
+  "name": "@cube4/shared",
+  "version": "2.0.0",
+  "private": true,
+  "author": "FlashTeens",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "vitest": "5.1.2",
+    "zod": "^4.6.7"
+  }
+}
