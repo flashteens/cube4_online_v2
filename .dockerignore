@@ -1,0 +1,15 @@
+.git
+.gitignore
+node_modules
+**/node_modules
+**/dist
+play/public
+website/public
+server/data
+docs/migration_*.md
+.env
+.env.*
+!.env.example
+*.log
+coverage
+.vite

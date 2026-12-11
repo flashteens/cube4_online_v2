@@ -7,13 +7,17 @@ import { defineConfig, type Plugin } from 'vite';
 function safeCopyPublicPlugin(): Plugin {
   let outDir = 'dist';
   let publicDir = 'public';
+  let isTest = false;
   return {
     name: 'safe-copy-public',
+    apply: 'build',
     configResolved(cfg) {
+      isTest = Boolean(process.env.VITEST) || cfg.mode === 'test';
       outDir = path.resolve(cfg.root, cfg.build.outDir);
       publicDir = path.resolve(cfg.root, 'public');
     },
     closeBundle() {
+      if (isTest) return;
       const walk = (src: string, dst: string) => {
         if (!fs.existsSync(src)) return;
         fs.mkdirSync(dst, { recursive: true });

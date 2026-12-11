@@ -56,16 +56,22 @@ Requires **Node.js 22+ LTS**.
 # 1. Install all workspace dependencies
 npm install
 
-# 2. (Optional) Regenerate synthesized SFX & sync static assets into play/ and website/
-npm run synthesize:sfx
-npm run sync:assets
-
-# 3. Build all workspaces (shared -> server, play, website)
+# 2. Build all workspaces (automatically synthesizes generated SFX, syncs static assets, and builds shared -> server, play, website)
 npm run build
 
-# 4. Run the unified server (Website at /, Game Client at /play/, WebSocket at /ws)
-npm run start:unified
+# 3. Run the unified server (Website at /, Game Client at /play/, WebSocket at /ws)
+npm start
 ```
+
+### Deployment (Render / Docker)
+
+The repository stores only a single source copy of images and audio (`cards/`, `bgm/`, `sfx/`, `assets/`). Generated SFX and workspace `public/` / `dist/` directories are excluded from Git and automatically rebuilt during `npm run build`.
+
+- **Render Native Node.js Web Service**:
+  - **Build Command**: `npm ci && npm run build`
+  - **Start Command**: `npm start`
+  - **Health Check Path**: `/api/health`
+- **Render Docker Web Service**: Uses the included multi-stage `Dockerfile` automatically.
 
 Then open:
 - **Official Website**: `http://localhost:8080/`
