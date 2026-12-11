@@ -14,6 +14,7 @@ export const BgmHarmonyPlayer: React.FC = () => {
   const wholeGainRef = useRef<GainNode | null>(null);
   const sourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const buffersRef = useRef<{ init: AudioBuffer; whole: AudioBuffer } | null>(null);
+  const cycleTokenRef = useRef(0);
 
   const applyGains = (mode: MixMode) => {
     const ctx = ctxRef.current;
@@ -32,7 +33,9 @@ export const BgmHarmonyPlayer: React.FC = () => {
   };
 
   const stopPlayback = () => {
+    cycleTokenRef.current += 1;
     for (const s of sourcesRef.current) {
+      s.onended = null;
       try {
         s.stop();
       } catch {
@@ -41,6 +44,42 @@ export const BgmHarmonyPlayer: React.FC = () => {
     }
     sourcesRef.current = [];
     setPlaying(false);
+  };
+
+  const launchSynchronizedPair = (mode: MixMode) => {
+    const ctx = ctxRef.current;
+    const bufs = buffersRef.current;
+    const g1 = initGainRef.current;
+    const g2 = wholeGainRef.current;
+    if (!ctx || !bufs || !g1 || !g2) return;
+
+    const token = ++cycleTokenRef.current;
+    let endedCount = 0;
+    const onEnded = () => {
+      if (cycleTokenRef.current !== token) return;
+      endedCount += 1;
+      if (endedCount === 2) {
+        launchSynchronizedPair(mode);
+      }
+    };
+
+    const s1 = ctx.createBufferSource();
+    const s2 = ctx.createBufferSource();
+    s1.buffer = bufs.init;
+    s2.buffer = bufs.whole;
+    s1.loop = false;
+    s2.loop = false;
+    s1.connect(g1);
+    s2.connect(g2);
+    s1.onended = onEnded;
+    s2.onended = onEnded;
+
+    const startAt = ctx.currentTime + 0.04;
+    g1.gain.setValueAtTime(mode === 'whole' ? 0 : 0.65, startAt);
+    g2.gain.setValueAtTime(mode === 'intro' ? 0 : 0.65, startAt);
+    s1.start(startAt);
+    s2.start(startAt);
+    sourcesRef.current = [s1, s2];
   };
 
   useEffect(() => {
@@ -84,22 +123,7 @@ export const BgmHarmonyPlayer: React.FC = () => {
         buffersRef.current = { init: b1, whole: b2 };
       }
 
-      const s1 = ctx.createBufferSource();
-      const s2 = ctx.createBufferSource();
-      s1.buffer = buffersRef.current.init;
-      s2.buffer = buffersRef.current.whole;
-      s1.loop = true;
-      s2.loop = true;
-      s1.connect(initGainRef.current!);
-      s2.connect(wholeGainRef.current!);
-
-      const startAt = ctx.currentTime + 0.04;
-      initGainRef.current!.gain.setValueAtTime(mixMode === 'whole' ? 0 : 0.65, startAt);
-      wholeGainRef.current!.gain.setValueAtTime(mixMode === 'intro' ? 0 : 0.65, startAt);
-      s1.start(startAt);
-      s2.start(startAt);
-
-      sourcesRef.current = [s1, s2];
+      launchSynchronizedPair(mixMode);
       setPlaying(true);
     } finally {
       setLoading(false);

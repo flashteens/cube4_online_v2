@@ -73,6 +73,9 @@ class Cube4AudioEngine {
   private sfxMaster: GainNode | null = null;
   private initGain: GainNode | null = null;
   private wholeGain: GainNode | null = null;
+  private initBuf: AudioBuffer | null = null;
+  private wholeBuf: AudioBuffer | null = null;
+  private bgmCycleToken = 0;
   private bgmStarted = false;
   private bgmLoading = false;
   private currentStage: BgmStage = 'title';
@@ -166,25 +169,50 @@ class Cube4AudioEngine {
       ]);
       if (!initBuf || !wholeBuf || this.bgmStarted) return;
 
-      const startAt = ctx.currentTime + 0.05;
-      const initSrc = ctx.createBufferSource();
-      initSrc.buffer = initBuf;
-      initSrc.loop = true;
-      initSrc.connect(this.initGain);
-
-      const wholeSrc = ctx.createBufferSource();
-      wholeSrc.buffer = wholeBuf;
-      wholeSrc.loop = true;
-      wholeSrc.connect(this.wholeGain);
-
-      // Start both tracks at the exact same AudioContext timestamp for phase-locked harmony!
-      initSrc.start(startAt);
-      wholeSrc.start(startAt);
+      this.initBuf = initBuf;
+      this.wholeBuf = wholeBuf;
       this.bgmStarted = true;
+      this.startSynchronizedBgmCycle();
       this.applyStageGains(0.25);
     } finally {
       this.bgmLoading = false;
     }
+  }
+
+  /**
+   * Starts both BGM tracks as one-shot sources at the exact same AudioContext timestamp
+   * and waits until BOTH tracks finish playing before restarting them together from t = 0.
+   * Eliminates loop-boundary drift caused by minor MP3 duration differences.
+   */
+  private startSynchronizedBgmCycle(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.initGain || !this.wholeGain || !this.initBuf || !this.wholeBuf) return;
+
+    const cycleToken = ++this.bgmCycleToken;
+    let endedCount = 0;
+    const onTrackEnded = () => {
+      if (cycleToken !== this.bgmCycleToken) return;
+      endedCount += 1;
+      if (endedCount === 2) {
+        this.startSynchronizedBgmCycle();
+      }
+    };
+
+    const startAt = ctx.currentTime + 0.04;
+    const initSrc = ctx.createBufferSource();
+    initSrc.buffer = this.initBuf;
+    initSrc.loop = false;
+    initSrc.connect(this.initGain);
+    initSrc.onended = onTrackEnded;
+
+    const wholeSrc = ctx.createBufferSource();
+    wholeSrc.buffer = this.wholeBuf;
+    wholeSrc.loop = false;
+    wholeSrc.connect(this.wholeGain);
+    wholeSrc.onended = onTrackEnded;
+
+    initSrc.start(startAt);
+    wholeSrc.start(startAt);
   }
 
   setBgmStage(stage: BgmStage): void {

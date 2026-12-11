@@ -27,8 +27,13 @@
   "hud.statusLost": "Finished #{rank}",
   "hud.statusWaiting": "Waiting",
   "hud.yourTurn": "Your Turn!",
+  "hud.yourTurnPedestal": "YOUR TURN",
+  "hud.yourTurnSplash": "YOUR TURN!!",
   "hud.playerTurn": "{name}'s Turn",
   "hud.tableEmpty": "First player may play any card",
+  "hud.someoneWonSplash": "Someone Won!",
+  "hud.spectatingBadge": "Spectating (You finished #{rank})",
+  "hud.leaveSpectating": "Leave Match",
 
   "title.subtitle": "Choose a game mode to begin",
   "title.onlineMode": "Online Mode",
@@ -115,6 +120,14 @@
   "pause.title": "** PAUSED **",
   "pause.resume": "Resume",
   "pause.quit": "Quit Match",
+  "pause.quitConfirmTitle": "Quit this match?",
+  "pause.quitConfirmBody": "Your current offline match progress will end and you will forfeit this round.",
+  "pause.quitConfirmBtn": "Yes, Quit",
+
+  "winnerChoice.title": "You Won!",
+  "winnerChoice.body": "Congratulations on finishing #{rank}! Other players are still competing for the remaining ranks. Would you like to keep spectating or leave now?",
+  "winnerChoice.spectate": "Keep Spectating",
+  "winnerChoice.leave": "Leave Early",
 
   "surrender.title": "Forfeit this match?",
   "surrender.body": "Leaving an online match in progress counts as a forfeit at the lowest remaining rank.",

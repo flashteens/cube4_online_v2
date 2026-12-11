@@ -11,7 +11,7 @@ import {
   type ServerMessage,
 } from '@cube4/shared';
 import { audioEngine } from './audio/audioEngine';
-import { TableCanvas, type CanvasFxEvent } from './canvas/TableCanvas';
+import { TableCanvas, type CanvasFxEvent, type InspectedPlayerInfo } from './canvas/TableCanvas';
 import { useI18n } from './i18n';
 import { OfflineVirtualServer } from './transport/offlineVirtualServer';
 import type { IGameTransport } from './transport/types';
@@ -81,14 +81,20 @@ export const App: React.FC = () => {
   const [pendingHandIndex, setPendingHandIndex] = useState<number | null>(null);
   const [wildPickerIndex, setWildPickerIndex] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const [showOfflineQuitConfirm, setShowOfflineQuitConfirm] = useState(false);
   const [showSurrenderDialog, setShowSurrenderDialog] = useState(false);
+  const [showWinnerChoiceModal, setShowWinnerChoiceModal] = useState(false);
+  const [isSpectating, setIsSpectating] = useState(false);
   const [rankings, setRankings] = useState<FinalRankingEntry[]>([]);
   const [myFinalOutcome, setMyFinalOutcome] = useState<{
     rank: number;
     outcome: 'won' | 'lost' | 'forfeited';
   } | null>(null);
-  const [inspectedPlayer, setInspectedPlayer] = useState<PublicPlayerInfo | null>(null);
-  const [wheelResetTrigger, setWheelResetTrigger] = useState(0);
+  const [inspectedInfo, setInspectedInfo] = useState<InspectedPlayerInfo | null>(null);
+  const [previousTableCard, setPreviousTableCard] = useState<number | null>(null);
+  const [previousTableCardWasWild, setPreviousTableCardWasWild] = useState(false);
+  const [yourTurnBannerAtMs, setYourTurnBannerAtMs] = useState<number | null>(null);
+  const [someoneWonAtMs, setSomeoneWonAtMs] = useState<number | null>(null);
   const [lastFx, setLastFx] = useState<CanvasFxEvent | null>(null);
 
   // Countdown state (synced against server clock offset)
@@ -222,11 +228,15 @@ export const App: React.FC = () => {
         setWildPickerIndex(null);
         return;
       }
+      if (showOfflineQuitConfirm) {
+        setShowOfflineQuitConfirm(false);
+        return;
+      }
       if (showSurrenderDialog) {
         setShowSurrenderDialog(false);
         return;
       }
-      if (scene === 'playing' && mode === 'offline') {
+      if (scene === 'playing' && mode === 'offline' && !showWinnerChoiceModal) {
         const nextPaused = !isPaused;
         setIsPaused(nextPaused);
         transportRef.current?.setPaused?.(nextPaused);
@@ -236,7 +246,17 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showServerModal, passwordModalRoom, wildPickerIndex, showSurrenderDialog, scene, mode, isPaused]);
+  }, [
+    showServerModal,
+    passwordModalRoom,
+    wildPickerIndex,
+    showOfflineQuitConfirm,
+    showSurrenderDialog,
+    showWinnerChoiceModal,
+    scene,
+    mode,
+    isPaused,
+  ]);
 
   // Handle all inbound ServerMessages (shared identically between Online & Offline!)
   const handleServerMessage = useCallback(
@@ -369,10 +389,17 @@ export const App: React.FC = () => {
           setPendingHandIndex(null);
           setWildPickerIndex(null);
           setIsPaused(false);
+          setShowOfflineQuitConfirm(false);
           setShowSurrenderDialog(false);
+          setShowWinnerChoiceModal(false);
+          setIsSpectating(false);
           setMyFinalOutcome(null);
           setRankings([]);
-          setInspectedPlayer(null);
+          setInspectedInfo(null);
+          setPreviousTableCard(null);
+          setPreviousTableCardWasWild(false);
+          setYourTurnBannerAtMs(null);
+          setSomeoneWonAtMs(null);
           if (transportRef.current?.mode === 'online') {
             setScene('lobby');
             transportRef.current.send({ type: 'list_rooms', payload: {} });
@@ -391,17 +418,25 @@ export const App: React.FC = () => {
           pendingPlayRef.current = null;
           setWildPickerIndex(null);
           setIsPaused(false);
+          setShowOfflineQuitConfirm(false);
           setShowSurrenderDialog(false);
+          setShowWinnerChoiceModal(false);
+          setIsSpectating(false);
           setMyFinalOutcome(null);
           setRankings([]);
-          setInspectedPlayer(null);
-          setWheelResetTrigger((v) => v + 1);
+          setInspectedInfo(null);
+          setPreviousTableCard(null);
+          setPreviousTableCardWasWild(false);
+          setSomeoneWonAtMs(null);
+          setLastFx(null);
           setScene('playing');
 
           if (msg.payload.room.currentTurnPlayerId === myId) {
+            setYourTurnBannerAtMs(performance.now());
             audioEngine.playSfx('SY');
             audioEngine.playSfx('TY');
           } else {
+            setYourTurnBannerAtMs(null);
             audioEngine.playSfx('SP');
           }
           break;
@@ -449,6 +484,10 @@ export const App: React.FC = () => {
             });
           }
 
+          // Preserve previous table card for non-duplicating card flight animation!
+          setPreviousTableCard(currentRoom?.tableCard ?? null);
+          setPreviousTableCardWasWild(currentRoom?.tableCardWasWild ?? false);
+
           // Update room snapshot
           setRoom((prev) => {
             if (!prev) return prev;
@@ -490,6 +529,10 @@ export const App: React.FC = () => {
             if (p.winnerRank !== undefined) {
               audioEngine.playSfx('YN');
               setMyFinalOutcome({ rank: p.winnerRank, outcome: 'won' });
+              // If 2+ active players still remain, prompt whether to spectate or leave early!
+              if (p.nextTurnPlayerId !== null) {
+                setShowWinnerChoiceModal(true);
+              }
             } else if (p.action === 'cut') {
               audioEngine.playSfx('YC');
             } else if (p.action === 'half_match') {
@@ -502,6 +545,7 @@ export const App: React.FC = () => {
               const actorName = displayPlayerName(p.actorId, currentRoom);
               pushToast(t('toast.playerWon', { name: actorName, rank: p.winnerRank }));
               if (p.nextTurnPlayerId !== null) {
+                setSomeoneWonAtMs(performance.now());
                 audioEngine.playSfx('PN');
               }
             }
@@ -522,9 +566,12 @@ export const App: React.FC = () => {
             }
           }
 
-          if (isMyTurnNow && (!wasMyTurnBefore || p.action === 'cut') && p.winnerRank === undefined) {
-            audioEngine.playSfx('TY');
-          } else if (isMyTurnNow && p.actorId !== myId) {
+          if (
+            isMyTurnNow &&
+            ((!wasMyTurnBefore || p.action === 'cut') || p.actorId !== myId) &&
+            !(isMe && p.winnerRank !== undefined)
+          ) {
+            setYourTurnBannerAtMs(performance.now());
             audioEngine.playSfx('TY');
           }
           break;
@@ -538,6 +585,9 @@ export const App: React.FC = () => {
           if (isMe) {
             audioEngine.stopTurnGong();
           }
+
+          setPreviousTableCard(currentRoom?.tableCard ?? null);
+          setPreviousTableCardWasWild(currentRoom?.tableCardWasWild ?? false);
 
           setRoom((prev) =>
             prev
@@ -572,6 +622,7 @@ export const App: React.FC = () => {
           }
 
           if (isMyTurnNow) {
+            setYourTurnBannerAtMs(performance.now());
             audioEngine.playSfx('TY');
           }
           break;
@@ -613,6 +664,7 @@ export const App: React.FC = () => {
               audioEngine.playSfx('PL');
             }
             if (!wasMyTurn && isMyTurnNow) {
+              setYourTurnBannerAtMs(performance.now());
               audioEngine.playSfx('TY');
             }
           }
@@ -623,6 +675,9 @@ export const App: React.FC = () => {
           audioEngine.stopTurnGong();
           setWildPickerIndex(null);
           setShowSurrenderDialog(false);
+          setShowOfflineQuitConfirm(false);
+          setShowWinnerChoiceModal(false);
+          setIsSpectating(false);
           setIsPaused(false);
           setRankings(msg.payload.rankings);
 
@@ -860,9 +915,15 @@ export const App: React.FC = () => {
   };
 
   const handleTrayCloseClick = () => {
+    if (isSpectating) {
+      audioEngine.playSfx('KB');
+      transportRef.current?.send({ type: 'leave_room', payload: {} });
+      return;
+    }
     if (mode === 'offline') {
       const next = !isPaused;
       setIsPaused(next);
+      setShowOfflineQuitConfirm(false);
       transportRef.current?.setPaused?.(next);
       audioEngine.playSfx(next ? 'KP' : 'KB');
     } else {
@@ -1341,15 +1402,30 @@ export const App: React.FC = () => {
                     type="range"
                     min={MIN_PLAYERS}
                     max={MAX_PLAYERS}
+                    step={1}
                     value={offlineCount}
                     onChange={(e) => setOfflineCount(Number(e.target.value))}
                     className="w-full accent-amber-400 cursor-pointer"
                   />
-                  <div className="flex justify-between text-[11px] text-slate-300">
-                    <span>2</span>
-                    <span>6</span>
-                    <span>12</span>
-                    <span>20</span>
+                  <div className="relative h-5 mt-1 text-[11px] font-semibold text-slate-300">
+                    {[2, 6, 12, 20].map((val) => {
+                      const ratio = (val - MIN_PLAYERS) / (MAX_PLAYERS - MIN_PLAYERS);
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setOfflineCount(val)}
+                          style={{
+                            left: `calc(8px + (100% - 16px) * ${ratio})`,
+                          }}
+                          className={`absolute top-0 -translate-x-1/2 cursor-pointer transition hover:text-amber-300 ${
+                            offlineCount === val ? 'text-amber-300 font-black' : ''
+                          }`}
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1372,28 +1448,35 @@ export const App: React.FC = () => {
               players={room.players}
               myPlayerId={myPlayerId}
               currentTurnPlayerId={room.currentTurnPlayerId}
+              isMyTurn={isMyTurn}
               hand={hand}
               pendingHandIndex={pendingHandIndex}
               tableCard={room.tableCard}
               tableCardWasWild={room.tableCardWasWild}
+              previousTableCard={previousTableCard}
+              previousTableCardWasWild={previousTableCardWasWild}
               remainingSeconds={remainingSeconds}
               lastFx={lastFx}
+              yourTurnBannerAtMs={yourTurnBannerAtMs}
+              someoneWonAtMs={someoneWonAtMs}
               paused={isPaused}
               disabled={myFinalOutcome !== null}
-              wheelResetTrigger={wheelResetTrigger}
               emptyTableLabel={t('hud.tableEmpty')}
               timesUpLabel={t('game.timesUp')}
+              yourTurnPedestalLabel={t('hud.yourTurnPedestal')}
+              yourTurnSplashLabel={t('hud.yourTurnSplash')}
+              someoneWonSplashLabel={t('hud.someoneWonSplash')}
               onCardClick={handleCardClick}
-              onInspectPlayer={setInspectedPlayer}
+              onInspectPlayer={setInspectedInfo}
             />
 
             {/* Turn Indicator Pill (top-center over wheel) */}
             {turnStatusBanner && (
               <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-10">
                 <div
-                  className={`rounded-full px-4 py-1 text-xs sm:text-sm font-black shadow-lg border ${
+                  className={`rounded-full px-5 py-1.5 text-xs sm:text-sm min-[1200px]:text-base font-black shadow-lg border-2 ${
                     turnStatusBanner.isMine
-                      ? 'bg-amber-400 text-slate-950 border-white animate-pulse'
+                      ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 text-slate-950 border-white shadow-amber-400/50 animate-pulse'
                       : 'bg-slate-900/80 text-cyan-200 border-cyan-400/40'
                   }`}
                 >
@@ -1402,60 +1485,74 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* Reset Wheel Button (top-right of wheel zone) */}
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playSfx('KB');
-                setWheelResetTrigger((v) => v + 1);
-                setInspectedPlayer(null);
-              }}
-              className="absolute top-2 right-3 z-10 rounded-full border border-indigo-400/40 bg-slate-900/75 px-3 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-slate-800 cursor-pointer"
-              title={t('hud.wheelHint')}
-            >
-              ⟲ {t('hud.resetWheel')}
-            </button>
-
-            {/* Inspected Player Tooltip (appears while spinning wheel) */}
-            {inspectedPlayer && (
-              <div className="pointer-events-none absolute top-11 right-3 z-10 rounded-xl border border-cyan-300/50 bg-slate-950/90 px-3 py-2 text-xs shadow-xl">
-                <div className="font-bold text-amber-300">
-                  {inspectedPlayer.nickname
-                    ? `${inspectedPlayer.nickname} (#${inspectedPlayer.id})`
-                    : `#${inspectedPlayer.id}`}
+            {/* Rich Hover / Front-Focus Player Info Popover */}
+            {inspectedInfo && (
+              <div
+                className="pointer-events-none absolute z-20 -translate-x-1/2 rounded-2xl border-2 border-cyan-300/70 bg-slate-950/92 px-3.5 py-2 text-xs sm:text-sm shadow-2xl backdrop-blur-md transition-all duration-100"
+                style={{
+                  left: `clamp(110px, ${Math.round(inspectedInfo.anchorX)}px, calc(100% - 110px))`,
+                  top: `${Math.max(44, Math.min(180, Math.round(inspectedInfo.anchorY) - 6))}px`,
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-teal-600/90 px-1.5 py-0.5 text-[11px] font-black text-white">
+                    #{inspectedInfo.player.id}
+                  </span>
+                  <span className="font-extrabold text-amber-300 whitespace-nowrap">
+                    {inspectedInfo.player.nickname || `#${inspectedInfo.player.id}`}
+                  </span>
                 </div>
-                <div className="text-cyan-200 mt-0.5">
-                  {inspectedPlayer.status === 'playing'
-                    ? t('hud.cardsLeft', { count: inspectedPlayer.cardCount })
-                    : inspectedPlayer.status === 'won' && inspectedPlayer.rank
-                      ? t('hud.statusWon', { rank: inspectedPlayer.rank })
-                      : inspectedPlayer.status === 'forfeited'
-                        ? t('hud.statusForfeited')
-                        : t('hud.statusWaiting')}
+                <div className="mt-1 flex items-center gap-1.5 text-cyan-200 whitespace-nowrap">
+                  {inspectedInfo.player.status === 'playing' ? (
+                    <>
+                      <span
+                        className={`inline-block h-2.5 w-2.5 rounded-full ${
+                          inspectedInfo.player.cardCount <= 1
+                            ? 'bg-orange-500 animate-pulse'
+                            : inspectedInfo.player.cardCount === 2
+                              ? 'bg-yellow-400'
+                              : inspectedInfo.player.cardCount === 3
+                                ? 'bg-lime-400'
+                                : 'bg-emerald-400'
+                        }`}
+                      />
+                      <span className="font-semibold">
+                        {t('hud.cardsLeft', { count: inspectedInfo.player.cardCount })}
+                      </span>
+                    </>
+                  ) : inspectedInfo.player.status === 'won' && inspectedInfo.player.rank ? (
+                    <span className="font-bold text-amber-300">
+                      👑 {t('hud.statusWon', { rank: inspectedInfo.player.rank })}
+                    </span>
+                  ) : inspectedInfo.player.status === 'forfeited' ? (
+                    <span className="text-slate-300">✕ {t('hud.statusForfeited')}</span>
+                  ) : (
+                    <span>{t('hud.statusWaiting')}</span>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* X Button (Pause in Offline, Surrender in Online) — ALWAYS above CUT flash! */}
+            {/* X Button (Pause in Offline, Surrender in Online, Leave when Spectating) — ALWAYS above CUT flash! */}
             <button
               type="button"
               onClick={handleTrayCloseClick}
               aria-label={mode === 'offline' ? t('pause.title') : t('surrender.title')}
-              className="absolute right-[3.5%] top-[44.5%] sm:top-[44%] z-30 flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-red-700 text-base sm:text-lg font-black text-white shadow-lg transition hover:scale-105 active:scale-95 cursor-pointer"
+              className="absolute right-[3.5%] top-[43.5%] sm:top-[42.5%] z-30 flex h-9 w-9 sm:h-11 sm:w-11 min-[1200px]:h-12 min-[1200px]:w-12 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-red-700 text-base sm:text-lg min-[1200px]:text-xl font-black text-white shadow-lg transition hover:scale-105 active:scale-95 cursor-pointer"
             >
               ✕
             </button>
 
-            {/* PASS Button (anchored over play tray center) */}
+            {/* PASS Button (larger on PC > 1000px, crisp glow when active turn) */}
             {myFinalOutcome === null && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-5 sm:bottom-8 z-20 flex justify-center sm:pl-[8%]">
+              <div className="pointer-events-none absolute inset-x-0 bottom-5 sm:bottom-8 min-[1200px]:bottom-11 z-20 flex justify-center sm:pl-[8%]">
                 <button
                   type="button"
                   disabled={!isMyTurn || isPaused}
                   onClick={handlePassClick}
-                  className={`pointer-events-auto rounded-full border-2 px-7 sm:px-9 py-2 sm:py-2.5 text-sm sm:text-base font-black tracking-wider shadow-lg transition ${
+                  className={`pointer-events-auto rounded-full border-2 px-7 sm:px-9 min-[1100px]:px-12 min-[1500px]:px-14 py-2 sm:py-2.5 min-[1100px]:py-3.5 min-[1500px]:py-4 text-sm sm:text-base min-[1100px]:text-xl min-[1500px]:text-2xl font-black tracking-wider shadow-lg transition ${
                     isMyTurn && !isPaused
-                      ? 'border-emerald-200 bg-gradient-to-b from-white via-emerald-100 to-emerald-300 text-emerald-950 hover:scale-105 active:scale-95 cursor-pointer'
+                      ? 'border-amber-200 bg-gradient-to-b from-white via-emerald-100 to-emerald-400 text-emerald-950 shadow-emerald-300/60 ring-2 ring-amber-300/70 hover:scale-105 active:scale-95 cursor-pointer'
                       : 'border-slate-500/40 bg-slate-800/60 text-slate-400 cursor-not-allowed'
                   }`}
                 >
@@ -1464,46 +1561,136 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* Offline Pause Overlay (hand remains faintly visible underneath, inputs locked) */}
+            {/* Offline Pause Overlay (with Quit confirmation!) */}
             {isPaused && mode === 'offline' && (
-              <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/60 backdrop-blur-[2px]">
-                <div className="text-3xl sm:text-5xl font-black tracking-wider text-amber-200 drop-shadow-lg mb-6">
-                  {t('pause.title')}
-                </div>
-                <div className="flex gap-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playSfx('KB');
-                      setIsPaused(false);
-                      transportRef.current?.setPaused?.(false);
-                    }}
-                    className="rounded-full border-2 border-yellow-100 bg-gradient-to-b from-amber-200 to-amber-500 px-7 py-2.5 text-base font-black text-slate-950 shadow-lg hover:brightness-110 cursor-pointer"
+              <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4">
+                {!showOfflineQuitConfirm ? (
+                  <>
+                    <div className="text-3xl sm:text-5xl font-black tracking-wider text-amber-200 drop-shadow-lg mb-6">
+                      {t('pause.title')}
+                    </div>
+                    <div className="flex gap-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('KB');
+                          setIsPaused(false);
+                          transportRef.current?.setPaused?.(false);
+                        }}
+                        className="rounded-full border-2 border-yellow-100 bg-gradient-to-b from-amber-200 to-amber-500 px-7 py-2.5 text-base font-black text-slate-950 shadow-lg hover:brightness-110 cursor-pointer"
+                      >
+                        {t('pause.resume')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('KB');
+                          setShowOfflineQuitConfirm(true);
+                        }}
+                        className="rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-red-600 px-7 py-2.5 text-base font-black text-white shadow-lg hover:brightness-110 cursor-pointer"
+                      >
+                        {t('pause.quit')}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div
+                    className="w-full max-w-sm rounded-2xl border-2 border-rose-400/70 bg-slate-900/95 p-6 shadow-2xl text-center"
+                    role="dialog"
+                    aria-modal="true"
                   >
-                    {t('pause.resume')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playSfx('KB');
-                      setIsPaused(false);
-                      transportRef.current?.send({ type: 'give_up', payload: {} });
-                    }}
-                    className="rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-red-600 px-7 py-2.5 text-base font-black text-white shadow-lg hover:brightness-110 cursor-pointer"
-                  >
-                    {t('pause.quit')}
-                  </button>
+                    <h2 className="text-xl font-black text-amber-300">
+                      {t('pause.quitConfirmTitle')}
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-300">{t('pause.quitConfirmBody')}</p>
+                    <div className="mt-5 flex justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('KB');
+                          setShowOfflineQuitConfirm(false);
+                        }}
+                        className="rounded-full bg-slate-700 hover:bg-slate-600 px-5 py-2 text-sm font-bold text-white cursor-pointer"
+                      >
+                        {t('app.cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('KB');
+                          setShowOfflineQuitConfirm(false);
+                          setIsPaused(false);
+                          transportRef.current?.send({ type: 'give_up', payload: {} });
+                        }}
+                        className="rounded-full bg-rose-600 hover:bg-rose-500 px-5 py-2 text-sm font-bold text-white cursor-pointer"
+                      >
+                        {t('pause.quitConfirmBtn')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Winner Choice Modal: Spectate vs. Leave Early (when >= 2 players still active) */}
+            {showWinnerChoiceModal && myFinalOutcome && myFinalOutcome.outcome === 'won' && (
+              <div
+                className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+                role="dialog"
+                aria-modal="true"
+              >
+                <div className="w-full max-w-md rounded-3xl border-2 border-amber-300 bg-gradient-to-b from-amber-400/95 to-yellow-700/95 p-6 text-center text-slate-950 shadow-2xl">
+                  <div className="text-4xl mb-1">👑</div>
+                  <h2 className="text-2xl sm:text-3xl font-black">{t('winnerChoice.title')}</h2>
+                  <p className="mt-2 text-sm sm:text-base font-bold text-slate-900 leading-relaxed">
+                    {t('winnerChoice.body', { rank: myFinalOutcome.rank })}
+                  </p>
+                  <div className="mt-6 flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('KB');
+                        setShowWinnerChoiceModal(false);
+                        setIsSpectating(true);
+                      }}
+                      className="rounded-full bg-slate-950 hover:bg-slate-800 px-6 py-2.5 text-sm font-black text-amber-200 shadow-lg cursor-pointer"
+                    >
+                      👁 {t('winnerChoice.spectate')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('KB');
+                        setShowWinnerChoiceModal(false);
+                        setIsSpectating(false);
+                        transportRef.current?.send({ type: 'leave_room', payload: {} });
+                      }}
+                      className="rounded-full bg-white/90 hover:bg-white px-6 py-2.5 text-sm font-black text-slate-950 shadow-lg cursor-pointer"
+                    >
+                      {t('winnerChoice.leave')}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Mid-game Won Banner while waiting for other players to finish */}
-            {myFinalOutcome && myFinalOutcome.outcome === 'won' && (
-              <div className="absolute inset-x-4 bottom-6 z-30 mx-auto max-w-md rounded-2xl border-2 border-amber-300 bg-gradient-to-b from-amber-500/95 to-yellow-700/95 p-4 text-center shadow-2xl">
-                <div className="text-xl font-black text-slate-950">{t('summary.winTitle')}</div>
-                <div className="text-sm font-bold text-slate-900 mt-0.5">
-                  {t('summary.winSubtitle', { rank: myFinalOutcome.rank })}
-                </div>
+            {/* Compact Spectating Bar (after winner chooses to keep spectating) */}
+            {isSpectating && myFinalOutcome && myFinalOutcome.outcome === 'won' && !showWinnerChoiceModal && (
+              <div className="absolute inset-x-4 bottom-6 z-30 mx-auto max-w-md flex items-center justify-between gap-3 rounded-full border-2 border-amber-300 bg-slate-950/90 px-5 py-2.5 shadow-2xl">
+                <span className="text-xs sm:text-sm font-black text-amber-300">
+                  👑 {t('hud.spectatingBadge', { rank: myFinalOutcome.rank })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('KB');
+                    setIsSpectating(false);
+                    transportRef.current?.send({ type: 'leave_room', payload: {} });
+                  }}
+                  className="rounded-full bg-rose-600 hover:bg-rose-500 px-4 py-1 text-xs font-bold text-white cursor-pointer shrink-0"
+                >
+                  {t('hud.leaveSpectating')}
+                </button>
               </div>
             )}
           </div>
