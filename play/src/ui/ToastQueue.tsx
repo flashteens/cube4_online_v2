@@ -49,7 +49,7 @@ export const ToastQueue: React.FC<ToastQueueProps> = ({ items, onDismiss }) => {
 
   const isBroadcast = current.kind === 'broadcast';
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-14 z-40 flex justify-center px-3">
+    <div className="pointer-events-none fixed inset-x-0 bottom-14 max-sm:portrait:top-12 max-sm:portrait:bottom-auto z-40 flex justify-center px-3">
       <button
         type="button"
         onClick={() => onDismiss(current.id)}

@@ -501,7 +501,7 @@ export const TableCanvas: React.FC<TableCanvasProps> = ({
       const isPortrait = width < 640 && height > width;
       const largeFactor = width > 1000 ? Math.min(1, (width - 1000) / 650) : 0;
 
-      const wheelZoneH = isPortrait ? height * 0.35 : height * (0.43 - largeFactor * 0.02);
+      const wheelZoneH = isPortrait ? height * 0.34 : height * (0.43 - largeFactor * 0.02);
       const trayTop = wheelZoneH + 6;
       const trayH = height - trayTop - 8;
       const trayMarginX = Math.max(10, width * 0.025);
@@ -999,18 +999,22 @@ export const TableCanvas: React.FC<TableCanvasProps> = ({
       let centerHudY: number;
 
       if (isPortrait) {
-        tableCardH = Math.min(trayH * 0.4, 156);
+        tableCardH = Math.min(trayH * 0.38, 152);
         tableCardW = tableCardH * cardRatio;
         tableCardX = trayMarginX + trayW * 0.72 - tableCardW / 2;
-        tableCardY = trayTop + 16;
+        tableCardY = trayTop + 18;
 
-        centerHudX = trayMarginX + trayW * 0.3;
-        centerHudY = trayTop + 16 + tableCardH * 0.42;
+        // Countdown & Time's Up burst sit neatly in upper-left beside Table Card (above PASS button)
+        centerHudX = trayMarginX + trayW * 0.29;
+        centerHudY = trayTop + 18 + tableCardH * 0.36;
 
-        handCardH = Math.min(trayH * 0.46, 168);
+        // Size & position fan hand strictly inside the green tray (accounting for rotation + arc drop)
+        handCardH = Math.min(trayH * 0.38, 152);
         handCardW = handCardH * cardRatio;
         handCenterX = width / 2;
-        handBaseY = trayTop + trayH - handCardH * 0.56 - 6;
+        const maxRotReach = handCardH * 0.5 * 0.96 + handCardW * 0.5 * 0.34;
+        const portraitArcDrop = 10;
+        handBaseY = trayTop + trayH - 16 - maxRotReach - portraitArcDrop;
       } else {
         const maxTableH = 224 + largeFactor * 146; // up to ~370px on 1920x900
         const maxHandH = 218 + largeFactor * 140;  // up to ~358px on 1920x900
@@ -1146,9 +1150,9 @@ export const TableCanvas: React.FC<TableCanvasProps> = ({
           const isHovered = !p.paused && !p.disabled && hoverCardIdxRef.current === i;
           const isPending = p.pendingHandIndex === i;
 
-          const lift = isHovered ? -(18 + largeFactor * 8) : isPending ? -10 : 0;
+          const lift = isHovered ? -(isPortrait ? 12 : 18 + largeFactor * 8) : isPending ? -10 : 0;
           const cx = handCenterX + (i - (handLen - 1) / 2) * spacing;
-          const arcDrop = Math.abs(tNorm) * Math.abs(tNorm) * (16 + largeFactor * 6);
+          const arcDrop = Math.abs(tNorm) * Math.abs(tNorm) * (isPortrait ? 10 : 16 + largeFactor * 6);
           const cy = handBaseY + arcDrop + lift;
 
           hitBoxes.push({

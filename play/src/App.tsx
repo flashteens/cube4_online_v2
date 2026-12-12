@@ -1538,14 +1538,14 @@ export const App: React.FC = () => {
               type="button"
               onClick={handleTrayCloseClick}
               aria-label={mode === 'offline' ? t('pause.title') : t('surrender.title')}
-              className="absolute right-[3.5%] top-[43.5%] sm:top-[42.5%] z-30 flex h-9 w-9 sm:h-11 sm:w-11 min-[1200px]:h-12 min-[1200px]:w-12 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-red-700 text-base sm:text-lg min-[1200px]:text-xl font-black text-white shadow-lg transition hover:scale-105 active:scale-95 cursor-pointer"
+              className="absolute right-[3.5%] top-[43.5%] max-sm:portrait:top-[34.5%] sm:top-[42.5%] z-30 flex h-9 w-9 sm:h-11 sm:w-11 min-[1200px]:h-12 min-[1200px]:w-12 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-red-700 text-base sm:text-lg min-[1200px]:text-xl font-black text-white shadow-lg transition hover:scale-105 active:scale-95 cursor-pointer"
             >
               ✕
             </button>
 
-            {/* PASS Button (larger on PC > 1000px, crisp glow when active turn) */}
+            {/* PASS Button (upper-left beside Table Card on mobile portrait; classic center-bottom on landscape/PC) */}
             {myFinalOutcome === null && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-5 sm:bottom-8 min-[1200px]:bottom-11 z-20 flex justify-center sm:pl-[8%]">
+              <div className="pointer-events-none absolute inset-x-0 bottom-5 sm:bottom-8 min-[1200px]:bottom-11 z-20 flex justify-center sm:pl-[8%] max-sm:portrait:inset-x-auto max-sm:portrait:bottom-auto max-sm:portrait:left-[29%] max-sm:portrait:top-[55%] max-sm:portrait:-translate-x-1/2 max-sm:portrait:-translate-y-1/2">
                 <button
                   type="button"
                   disabled={!isMyTurn || isPaused}
