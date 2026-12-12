@@ -1,4 +1,5 @@
 import type { ClientMessage, ServerMessage } from '@cube4/shared';
+import { resolveWsPath } from '../utils/urlResolver';
 import type { IGameTransport, TransportStatus } from './types';
 
 export const CUSTOM_WS_URL_KEY = 'cube4.customWsUrl';
@@ -6,8 +7,13 @@ export const CUSTOM_WS_URL_KEY = 'cube4.customWsUrl';
 export function getDefaultWsUrl(): string {
   const envUrl = import.meta.env.VITE_DEFAULT_WS_URL as string | undefined;
   if (envUrl && envUrl.trim()) return envUrl.trim();
-  const rawWsPath = ((import.meta.env.VITE_WS_PATH as string | undefined) || '/ws').trim();
-  const wsPath = rawWsPath.startsWith('/') ? rawWsPath : `/${rawWsPath}`;
+  const wsPath = resolveWsPath(
+    {
+      wsPath: import.meta.env.VITE_WS_PATH as string | undefined,
+      apiBaseUrl: import.meta.env.VITE_API_BASE_URL as string | undefined,
+    },
+    typeof window !== 'undefined' ? window.location.pathname : undefined,
+  );
   if (typeof window !== 'undefined') {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}${wsPath}`;

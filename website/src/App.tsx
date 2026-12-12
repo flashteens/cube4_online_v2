@@ -5,8 +5,11 @@ import { BgmHarmonyPlayer } from './components/BgmHarmonyPlayer';
 import { RuleMatcherWidget } from './components/RuleMatcherWidget';
 import { useI18n } from './i18n';
 
-const PLAY_URL = (import.meta.env.VITE_PLAY_URL as string | undefined) || '/play/';
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/$/, '');
+const PLAY_URL = (import.meta.env.VITE_PLAY_URL as string | undefined)?.trim() || './play/';
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || '';
+const HEALTH_URL = RAW_API_BASE
+  ? `${RAW_API_BASE.replace(/\/+$/, '')}/api/health`
+  : './api/health';
 
 export const App: React.FC = () => {
   const { locale, toggleLocale, t } = useI18n();
@@ -20,7 +23,7 @@ export const App: React.FC = () => {
     try {
       const ctrl = new AbortController();
       const timeout = setTimeout(() => ctrl.abort(), 3500);
-      const res = await fetch(`${API_BASE}/api/health`, { signal: ctrl.signal });
+      const res = await fetch(HEALTH_URL, { signal: ctrl.signal });
       clearTimeout(timeout);
       if (!res.ok) throw new Error('bad status');
       const json = (await res.json()) as HealthResponse;

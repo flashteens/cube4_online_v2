@@ -24,6 +24,7 @@ import {
 import { Cube4Logo } from './ui/Cube4Logo';
 import { ToastQueue, type ToastItem } from './ui/ToastQueue';
 import { WildCardPicker } from './ui/WildCardPicker';
+import { resolveWebsiteUrl } from './utils/urlResolver';
 
 type Scene =
   | 'title'
@@ -976,7 +977,14 @@ export const App: React.FC = () => {
     };
   }, [scene, room, myPlayerId, t, displayPlayerName]);
 
-  const websiteUrl = (import.meta.env.VITE_WEBSITE_URL as string | undefined) || '/';
+  const websiteUrl = resolveWebsiteUrl(
+    {
+      websiteUrl: import.meta.env.VITE_WEBSITE_URL as string | undefined,
+      apiBaseUrl: import.meta.env.VITE_API_BASE_URL as string | undefined,
+      wsPath: import.meta.env.VITE_WS_PATH as string | undefined,
+    },
+    typeof window !== 'undefined' ? window.location.pathname : undefined,
+  );
 
   return (
     <div className="flex h-full w-full flex-col bg-[#02052E] text-white select-none">
