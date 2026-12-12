@@ -6,11 +6,13 @@ export const CUSTOM_WS_URL_KEY = 'cube4.customWsUrl';
 export function getDefaultWsUrl(): string {
   const envUrl = import.meta.env.VITE_DEFAULT_WS_URL as string | undefined;
   if (envUrl && envUrl.trim()) return envUrl.trim();
+  const rawWsPath = ((import.meta.env.VITE_WS_PATH as string | undefined) || '/ws').trim();
+  const wsPath = rawWsPath.startsWith('/') ? rawWsPath : `/${rawWsPath}`;
   if (typeof window !== 'undefined') {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}/ws`;
+    return `${proto}//${window.location.host}${wsPath}`;
   }
-  return 'ws://localhost:8080/ws';
+  return `ws://localhost:8080${wsPath}`;
 }
 
 export function getActiveWsUrl(): string {
