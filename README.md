@@ -65,7 +65,7 @@ npm start
 
 ### Deployment (Render / Docker)
 
-The repository stores only a single source copy of images and audio (`cards/`, `bgm/`, `sfx/`, `assets/`). Generated SFX and workspace `public/` / `dist/` directories are excluded from Git and automatically rebuilt during `npm run build`.
+The repository stores only a single source copy of images and audio (`cards/`, `bgm/`, `sfx/`, `assets/`). Workspace `public/` and `dist/` directories are excluded from Git and automatically populated during `npm run build` (existing `.mp3` files in `sfx/` are always used as-is; any missing synthesized cues are automatically generated).
 
 - **Render Native Node.js Web Service**:
   - **Build Command**: `npm ci && npm run build`

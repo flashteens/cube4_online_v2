@@ -410,10 +410,16 @@ const targets: Array<{ filename: string; synth: () => Float32Array }> = [
   { filename: '_ty.mp3', synth: synthTY },
 ];
 
+const force = process.argv.includes('--force');
+
 for (const item of targets) {
+  const outPath = path.join(sfxDir, item.filename);
+  if (!force && fs.existsSync(outPath)) {
+    console.log(`Skipped ${item.filename} (already exists; pass --force to regenerate)`);
+    continue;
+  }
   const pcm = item.synth();
   const mp3 = encodeMonoMp3(pcm);
-  const outPath = path.join(sfxDir, item.filename);
   fs.writeFileSync(outPath, mp3);
   console.log(`Generated ${item.filename} (${mp3.length} bytes)`);
 }
