@@ -343,55 +343,60 @@ function synthPP(): Float32Array {
   return out;
 }
 
-/** _ty.mp3: Dramatic bright orchestral crash-cymbal / brass gong splash for YOUR TURN!! (1.25s) */
+/** _ty.mp3: Warm, clear orchestral crash-cymbal / brass gong splash for YOUR TURN!! (1.25s) */
 function synthTY(): Float32Array {
   const duration = 1.25;
   const n = Math.floor(SAMPLE_RATE * duration);
   const out = new Float32Array(n);
   const rand = createRng(51509);
 
-  // Classic metallic cymbal oscillator bank (inharmonic ratios)
-  const metalFreqs = [322.4, 491.7, 619.3, 847.2, 1143.8, 1529.6];
-  const shimmerBp1 = new BiquadBandpass(4600, 0.9);
-  const shimmerBp2 = new BiquadBandpass(7600, 1.1);
-  const midClangBp = new BiquadBandpass(2100, 1.4);
+  // Warm metallic cymbal oscillator bank (inharmonic ratios)
+  const metalFreqs = [294.2, 441.8, 578.6, 792.4, 1068.5, 1396.2];
+  // Silkier mid-high shimmer bands (avoids harsh 7–10 kHz hiss)
+  const shimmerBp1 = new BiquadBandpass(2600, 1.2);
+  const shimmerBp2 = new BiquadBandpass(4200, 1.5);
+  const midClangBp = new BiquadBandpass(1650, 1.6);
+  const strikeBp = new BiquadBandpass(1350, 1.3);
+
+  let smoothWash = 0;
 
   for (let i = 0; i < n; i++) {
     const t = i / SAMPLE_RATE;
-    const attack = t < 0.003 ? t / 0.003 : 1;
+    const attack = t < 0.008 ? t / 0.008 : 1;
     const white = rand() * 2 - 1;
 
-    // 1. Metallic square/ring-mod partials
+    // 1. Softened metallic partials (blended sine/soft-clip instead of harsh square)
     let metal = 0;
     for (let k = 0; k < metalFreqs.length; k++) {
       const f = metalFreqs[k]!;
-      const sq = Math.sin(2 * Math.PI * f * t) >= 0 ? 1 : -1;
-      metal += sq * (1 / metalFreqs.length);
+      metal += Math.tanh(Math.sin(2 * Math.PI * f * t) * 1.8) * (1 / metalFreqs.length);
     }
-    const ring = metal * Math.sin(2 * Math.PI * 2890 * t);
+    const ring = metal * Math.sin(2 * Math.PI * 1980 * t);
 
-    // 2. Wide bright crash-cymbal shimmer wash
-    const crashEnv = Math.exp(-t * 2.55) * attack;
-    const brightWash =
-      (shimmerBp1.process(white + ring * 0.45) * 0.95 +
-        shimmerBp2.process(white) * 0.85 +
-        midClangBp.process(ring + white * 0.4) * 0.55) *
+    // 2. Smooth, warm cymbal shimmer wash (gentler white noise + low-pass polish)
+    const crashEnv = Math.exp(-t * 2.7) * attack;
+    const rawWash =
+      (shimmerBp1.process(white * 0.65 + ring * 0.45) * 0.72 +
+        shimmerBp2.process(white * 0.45) * 0.42 +
+        midClangBp.process(ring + white * 0.25) * 0.52) *
       crashEnv;
+    smoothWash += 0.34 * (rawWash - smoothWash);
 
-    // 3. Warm brass gong body bloom underneath
-    const bloomEnv = Math.min(1, t / 0.025) * Math.exp(-t * 2.9);
+    // 3. Prominent, warm brass gong / orchestral chime bloom
+    const bloomEnv = Math.min(1, t / 0.018) * Math.exp(-t * 2.65);
     const gongBody =
-      (Math.sin(2 * Math.PI * 196 * t) * 0.35 +
-        Math.sin(2 * Math.PI * 293.66 * t) * 0.32 +
-        Math.sin(2 * Math.PI * 440 * t) * 0.2 +
-        Math.sin(2 * Math.PI * 587.33 * t) * 0.14) *
+      (Math.sin(2 * Math.PI * 220 * t) * 0.26 +
+        Math.sin(2 * Math.PI * 293.66 * t) * 0.40 +
+        Math.sin(2 * Math.PI * 440 * t) * 0.28 +
+        Math.sin(2 * Math.PI * 587.33 * t) * 0.22 +
+        Math.sin(2 * Math.PI * 880 * t) * 0.12) *
       bloomEnv;
 
-    // 4. Crisp initial crash transient
-    const hit = t < 0.022 ? white * (1 - t / 0.022) * 0.55 : 0;
+    // 4. Warm filtered mallet strike (no raw white-noise spike)
+    const hit = t < 0.028 ? strikeBp.process(white) * (1 - t / 0.028) * 0.32 : 0;
 
-    const tail = t > duration - 0.06 ? Math.max(0, (duration - t) / 0.06) : 1;
-    out[i] = Math.tanh((brightWash * 1.45 + gongBody * 0.72 + hit) * 1.15) * 0.9 * tail;
+    const tail = t > duration - 0.07 ? Math.max(0, (duration - t) / 0.07) : 1;
+    out[i] = Math.tanh((smoothWash * 0.68 + gongBody * 1.05 + hit) * 1.08) * 0.88 * tail;
   }
   return out;
 }
