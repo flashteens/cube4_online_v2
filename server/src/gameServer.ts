@@ -9,7 +9,10 @@ import {
   MAX_NICKNAME_LENGTH,
   MAX_ROOM_NAME_LENGTH,
   PROTOCOL_VERSION,
+  decideBotAction,
   isCleanText,
+  sampleCutDelayMs,
+  sampleTurnDelayMs,
   sanitizeText,
   type ClientMessage,
   type ErrorCode,
@@ -159,22 +162,14 @@ export class Cube4GameServer {
 
     const phase = room.engine.getPhase();
     if (phase === 'waiting') {
-      const removed = room.engine.removeWaitingPlayer(session.id);
-      if (removed) {
-        if (room.engine.getPlayerCount() === 0) {
-          this.deleteRoom(room);
-        } else {
-          this.broadcastToRoom(room, {
-            type: 'room_player_left',
-            payload: {
-              playerId: session.id,
-              playerCount: room.engine.getPlayerCount(),
-            },
-          });
-        }
-      }
+      this.handleWaitingPlayerRemoval(room, session.id);
     } else if (phase === 'playing') {
-      this.executeElimination(room, session, 'disconnect');
+      const seat = room.engine.getSeat(session.id);
+      if (seat && seat.status === 'playing') {
+        this.executeElimination(room, session, 'disconnect');
+      } else {
+        this.cleanupRoomIfNoActiveHumans(room);
+      }
     }
   }
 
@@ -190,7 +185,7 @@ export class Cube4GameServer {
 
   shutdownAll(): void {
     for (const room of this.roomsByName.values()) {
-      room.clearTurnTimer();
+      room.clearAllTimers();
     }
     this.roomsByName.clear();
     this.publicWaitingRooms.clear();
@@ -229,6 +224,9 @@ export class Cube4GameServer {
         break;
       case 'leave_room':
         this.onLeaveRoom(session, msg.requestId);
+        break;
+      case 'vote_fill_bots':
+        this.onVoteFillBots(session, msg.requestId);
         break;
       case 'play_card':
         this.onPlayCard(
@@ -382,6 +380,12 @@ export class Cube4GameServer {
     session.room = room;
     session.phase = 'WAITING';
 
+    room.startBotVoteTimers(
+      this.config.botVoteMaxWaitMs,
+      this.config.botVoteIdleJoinMs,
+      () => this.onBotVoteTimerTriggered(room),
+    );
+
     this.sendTo(session, {
       type: 'room_joined',
       requestId,
@@ -456,44 +460,29 @@ export class Cube4GameServer {
         payload: {
           player: joinedPlayer,
           playerCount: room.engine.getPlayerCount(),
+          botVote: room.getBotVoteState(),
         },
       },
       session.id,
     );
 
     if (added.readyToStart) {
-      this.publicWaitingRooms.delete(room.name);
-      room.engine.startGame(room.rngInt);
-      room.scheduleTurnTimer(() => this.onRoomTurnTimeout(room));
-
-      const snapshot = room.toSnapshot();
-      const serverTimeMs = Date.now();
-
-      // Confirm join first to the joiner
+      // Room reached full human capacity -> start immediately without needing bot votes
       this.sendTo(session, {
         type: 'room_joined',
         requestId,
         payload: {
-          room: snapshot,
+          room: room.toSnapshot(),
           isCreator: false,
         },
       });
-
-      // Push personalized game_started with private hand to every seated player
-      for (const seat of room.engine.getSeats()) {
-        const peer = this.sessionsById.get(seat.id);
-        if (!peer) continue;
-        peer.phase = 'PLAYING';
-        this.sendTo(peer, {
-          type: 'game_started',
-          payload: {
-            room: snapshot,
-            yourHand: [...seat.hand],
-            serverTimeMs,
-          },
-        });
-      }
+      this.startRoomMatch(room);
     } else {
+      if (!room.isBotVoteActive()) {
+        room.resetBotVoteIdleTimer(this.config.botVoteIdleJoinMs, () =>
+          this.onBotVoteTimerTriggered(room),
+        );
+      }
       this.sendTo(session, {
         type: 'room_joined',
         requestId,
@@ -505,12 +494,108 @@ export class Cube4GameServer {
     }
   }
 
+  private onBotVoteTimerTriggered(room: GameRoom): void {
+    if (this.roomsByName.get(room.name) !== room) return;
+    if (room.engine.getPhase() !== 'waiting') return;
+    if (room.engine.getPlayerCount() >= room.engine.capacity) return;
+    if (!room.openBotVote()) return;
+
+    this.broadcastToRoom(room, {
+      type: 'bot_vote_updated',
+      payload: {
+        ...room.getBotVoteState(),
+        newlyOpened: true,
+      },
+    });
+  }
+
+  private onVoteFillBots(session: ClientSession, requestId?: string): void {
+    if (session.phase !== 'WAITING' || !session.room) {
+      this.sendError(session, 'INVALID_STATE', 'errors.cannotFillBotsNow', undefined, requestId);
+      return;
+    }
+
+    const room = session.room;
+    if (room.engine.getPhase() !== 'waiting') {
+      this.sendError(session, 'INVALID_STATE', 'errors.cannotFillBotsNow', undefined, requestId);
+      return;
+    }
+
+    if (!room.isBotVoteActive()) {
+      this.sendError(session, 'BOT_VOTE_NOT_OPEN', 'errors.botVoteNotOpen', undefined, requestId);
+      return;
+    }
+
+    const missing = room.engine.capacity - room.engine.getPlayerCount();
+    if (missing <= 0) {
+      this.sendError(session, 'INVALID_STATE', 'errors.roomAlreadyFull', undefined, requestId);
+      return;
+    }
+
+    room.addBotVote(session.id);
+
+    if (room.hasUnanimousBotVote()) {
+      this.fillMissingSeatsWithBotsAndStart(room);
+      return;
+    }
+
+    this.broadcastToRoom(room, {
+      type: 'bot_vote_updated',
+      payload: {
+        ...room.getBotVoteState(),
+        newlyOpened: false,
+      },
+    });
+  }
+
+  private fillMissingSeatsWithBotsAndStart(room: GameRoom): void {
+    const missing = room.engine.capacity - room.engine.getPlayerCount();
+    for (let i = 1; i <= missing; i++) {
+      const botId = this.nextPlayerId++;
+      const added = room.engine.addWaitingPlayer(botId, null, { isBot: true, botIndex: i });
+      if (!added.ok) return;
+    }
+    this.startRoomMatch(room);
+  }
+
+  private startRoomMatch(room: GameRoom): void {
+    room.clearBotVoteTimers();
+    this.publicWaitingRooms.delete(room.name);
+    room.engine.startGame(room.rngInt);
+    room.scheduleTurnTimer(() => this.onRoomTurnTimeout(room));
+
+    const snapshot = room.toSnapshot();
+    const serverTimeMs = Date.now();
+
+    // Push personalized game_started with private hand to every seated human player
+    for (const seat of room.engine.getSeats()) {
+      if (seat.isBot) continue;
+      const peer = this.sessionsById.get(seat.id);
+      if (!peer) continue;
+      peer.phase = 'PLAYING';
+      this.sendTo(peer, {
+        type: 'game_started',
+        payload: {
+          room: snapshot,
+          yourHand: [...seat.hand],
+          serverTimeMs,
+        },
+      });
+    }
+
+    this.scheduleAllBotReactions(room);
+  }
+
   private onLeaveRoom(session: ClientSession, requestId?: string): void {
     if (session.phase === 'POST_GAME') {
       // Player already finished; detach cleanly back to LOBBY
+      const prevRoom = session.room;
       session.room = null;
       session.phase = 'LOBBY';
       this.sendTo(session, { type: 'left_room', requestId, payload: {} });
+      if (prevRoom && prevRoom.engine.getPhase() === 'playing') {
+        this.cleanupRoomIfNoActiveHumans(prevRoom);
+      }
       return;
     }
 
@@ -520,22 +605,35 @@ export class Cube4GameServer {
     }
 
     const room = session.room;
-    room.engine.removeWaitingPlayer(session.id);
     session.room = null;
     session.phase = 'LOBBY';
 
     this.sendTo(session, { type: 'left_room', requestId, payload: {} });
+    this.handleWaitingPlayerRemoval(room, session.id);
+  }
+
+  private handleWaitingPlayerRemoval(room: GameRoom, playerId: number): void {
+    room.removeBotVote(playerId);
+    const removed = room.engine.removeWaitingPlayer(playerId);
+    if (!removed) return;
 
     if (room.engine.getPlayerCount() === 0) {
       this.deleteRoom(room);
-    } else {
-      this.broadcastToRoom(room, {
-        type: 'room_player_left',
-        payload: {
-          playerId: session.id,
-          playerCount: room.engine.getPlayerCount(),
-        },
-      });
+      return;
+    }
+
+    this.broadcastToRoom(room, {
+      type: 'room_player_left',
+      payload: {
+        playerId,
+        playerCount: room.engine.getPlayerCount(),
+        botVote: room.getBotVoteState(),
+      },
+    });
+
+    // If all remaining seated humans had already voted yes, start immediately with bots!
+    if (room.hasUnanimousBotVote()) {
+      this.fillMissingSeatsWithBotsAndStart(room);
     }
   }
 
@@ -615,6 +713,8 @@ export class Cube4GameServer {
 
     if (outcome.gameOver && outcome.rankings) {
       this.finalizeFinishedRoom(room, outcome.rankings);
+    } else {
+      this.scheduleAllBotReactions(room);
     }
   }
 
@@ -659,6 +759,8 @@ export class Cube4GameServer {
       },
       session.id,
     );
+
+    this.scheduleAllBotReactions(room);
   }
 
   private onRoomTurnTimeout(room: GameRoom): void {
@@ -680,6 +782,8 @@ export class Cube4GameServer {
         turnDeadlineMs,
       },
     });
+
+    this.scheduleAllBotReactions(room);
   }
 
   private onGiveUp(session: ClientSession, requestId?: string): void {
@@ -743,6 +847,131 @@ export class Cube4GameServer {
 
     if (outcome.gameOver && outcome.rankings) {
       this.finalizeFinishedRoom(room, outcome.rankings, outcome.lastStandingWinnerId);
+    } else if (!this.cleanupRoomIfNoActiveHumans(room)) {
+      this.scheduleAllBotReactions(room);
+    }
+  }
+
+  // --- Server-Side AI Bot Runner (Matches Offline Mode Logic 1:1) ---
+
+  private hasActiveOrSpectatingHuman(room: GameRoom): boolean {
+    for (const seat of room.engine.getSeats()) {
+      if (seat.isBot) continue;
+      if (seat.status !== 'playing' && seat.status !== 'won') continue;
+      const peer = this.sessionsById.get(seat.id);
+      if (peer && peer.room === room) return true;
+    }
+    return false;
+  }
+
+  private cleanupRoomIfNoActiveHumans(room: GameRoom): boolean {
+    if (this.hasActiveOrSpectatingHuman(room)) return false;
+    for (const seat of room.engine.getSeats()) {
+      if (seat.isBot) continue;
+      const peer = this.sessionsById.get(seat.id);
+      if (peer && peer.room === room) {
+        peer.room = null;
+        peer.phase = 'POST_GAME';
+      }
+    }
+    this.deleteRoom(room);
+    return true;
+  }
+
+  private scheduleAllBotReactions(room: GameRoom): void {
+    room.clearAllBotTimers();
+    if (room.engine.getPhase() !== 'playing') return;
+    if (this.roomsByName.get(room.name) !== room) return;
+    if (this.cleanupRoomIfNoActiveHumans(room)) return;
+
+    const currentTurnId = room.engine.getCurrentTurnPlayerId();
+    const tableCard = room.engine.getTableCard();
+
+    for (const seat of room.engine.getSeats()) {
+      if (!seat.isBot || seat.status !== 'playing') continue;
+      const isMyTurn = currentTurnId === seat.id;
+      const decision = decideBotAction({ hand: seat.hand, tableCard, isMyTurn }, room.rngInt);
+      if (!decision) continue;
+
+      const delayMs = isMyTurn ? sampleTurnDelayMs() : sampleCutDelayMs();
+      const botId = seat.id;
+      room.scheduleBotTimer(botId, delayMs, () => {
+        this.executeBotDecision(room, botId);
+      });
+    }
+  }
+
+  private executeBotDecision(room: GameRoom, botId: number): void {
+    if (room.engine.getPhase() !== 'playing') return;
+    if (this.roomsByName.get(room.name) !== room) return;
+    if (this.cleanupRoomIfNoActiveHumans(room)) return;
+
+    const seat = room.engine.getSeat(botId);
+    if (!seat || !seat.isBot || seat.status !== 'playing') return;
+
+    const isMyTurn = room.engine.getCurrentTurnPlayerId() === botId;
+    const decision = decideBotAction(
+      { hand: seat.hand, tableCard: room.engine.getTableCard(), isMyTurn },
+      room.rngInt,
+    );
+    if (!decision) return;
+
+    if (decision.type === 'play') {
+      const outcome = room.engine.playCard(
+        botId,
+        decision.handCardCode,
+        decision.declaredCardCode,
+        room.rngInt,
+      );
+      if (!outcome.ok) return;
+
+      const turnDeadlineMs = outcome.gameOver
+        ? null
+        : room.scheduleTurnTimer(() => this.onRoomTurnTimeout(room));
+      if (outcome.gameOver) {
+        room.clearAllTimers();
+      }
+
+      this.broadcastToRoom(room, {
+        type: 'card_played',
+        payload: {
+          actorId: outcome.actorId,
+          action: outcome.action,
+          playedCardCode: outcome.playedCardCode,
+          wasWild: outcome.wasWild,
+          actorCardCount: outcome.actorCardCount,
+          nextTurnPlayerId: outcome.nextTurnPlayerId,
+          turnDeadlineMs,
+          winnerRank: outcome.winnerRank,
+          interceptedPlayerId: outcome.interceptedPlayerId,
+        },
+      });
+
+      if (outcome.gameOver && outcome.rankings) {
+        this.finalizeFinishedRoom(room, outcome.rankings);
+      } else {
+        this.scheduleAllBotReactions(room);
+      }
+      return;
+    }
+
+    if (decision.type === 'pass') {
+      const outcome = room.engine.passTurn(botId, 'manual', room.rngInt);
+      if (!outcome.ok) return;
+
+      const turnDeadlineMs = room.scheduleTurnTimer(() => this.onRoomTurnTimeout(room));
+      this.broadcastToRoom(room, {
+        type: 'turn_passed',
+        payload: {
+          actorId: outcome.actorId,
+          reason: 'manual',
+          generatedCardCode: outcome.generatedCardCode,
+          nextTurnPlayerId: outcome.nextTurnPlayerId,
+          turnDeadlineMs,
+        },
+      });
+
+      this.scheduleAllBotReactions(room);
     }
   }
 
@@ -768,7 +997,7 @@ export class Cube4GameServer {
     rankings: NonNullable<Extract<ReturnType<GameRoom['engine']['playCard']>, { ok: true }>['rankings']>,
     lastStandingWinnerId?: number,
   ): void {
-    room.clearTurnTimer();
+    room.clearAllTimers();
 
     this.broadcastToRoom(room, {
       type: 'game_over',
@@ -791,7 +1020,7 @@ export class Cube4GameServer {
   }
 
   private deleteRoom(room: GameRoom): void {
-    room.clearTurnTimer();
+    room.clearAllTimers();
     this.publicWaitingRooms.delete(room.name);
     if (this.roomsByName.get(room.name) === room) {
       this.roomsByName.delete(room.name);

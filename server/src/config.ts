@@ -27,6 +27,8 @@ export interface ServerConfig {
   adminToken: string | null;
   corsOrigin: string;
   turnDurationMs: number;
+  botVoteMaxWaitMs: number;
+  botVoteIdleJoinMs: number;
   maxConnections: number;
   maxRooms: number;
   dataDir: string;
@@ -71,6 +73,8 @@ export function loadServerConfig(overrides: Partial<ServerConfig> = {}): ServerC
     adminToken: process.env.ADMIN_TOKEN ? process.env.ADMIN_TOKEN : null,
     corsOrigin: process.env.CORS_ORIGIN || '*',
     turnDurationMs: intEnv('TURN_DURATION_MS', DEFAULT_TURN_DURATION_MS, 200),
+    botVoteMaxWaitMs: intEnv('BOT_VOTE_MAX_WAIT_MS', 20_000, 50),
+    botVoteIdleJoinMs: intEnv('BOT_VOTE_IDLE_JOIN_MS', 10_000, 50),
     maxConnections: intEnv('MAX_CONNECTIONS', 2000, 2),
     maxRooms: intEnv('MAX_ROOMS', 500, 1),
     dataDir: path.resolve(dataDirRaw),

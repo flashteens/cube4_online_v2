@@ -47,11 +47,12 @@ export interface IMetricsSnapshot {
 ```mermaid
 stateDiagram-v2
     [*] --> WAITING : create_room (creator seated)
-    WAITING --> WAITING : join_room / leave_room (1..capacity-1)
+    WAITING --> WAITING : join_room / leave_room / vote_fill_bots (1..capacity-1)
     WAITING --> DELETED : last waiting player leaves or disconnects
-    WAITING --> PLAYING : player count == capacity (deal 4 cards each, pick random starter)
-    PLAYING --> PLAYING : play_card / pass_turn / timeout / give_up (active >= 2)
+    WAITING --> PLAYING : player count == capacity OR unanimous bot-fill vote (deal 4 cards each, pick random starter)
+    PLAYING --> PLAYING : play_card / pass_turn / timeout / give_up (active >= 2; bots run @cube4/shared AI)
     PLAYING --> FINISHED : activePlayers.length == 1 (assign final rank)
+    PLAYING --> DELETED : 0 active or spectating human sessions remain (cancels all bot timers)
     FINISHED --> DELETED : immediate room-name release (players remain in POST_GAME session state)
 ```
 
@@ -60,8 +61,18 @@ stateDiagram-v2
 2. **Immediate Name Release on Game Over**: As soon as a match transitions to `FINISHED`, `GameRoom` emits `game_over`, cancels its turn timer, transitions every remaining seated session to `POST_GAME` (detaching `session.room = null`), and removes the room from `roomsByName`. This guarantees:
    - The room name is immediately available for reuse.
    - Late disconnects or `leave_room` commands from finished players can never accidentally delete a newly created room sharing the same name.
-3. **Waiting Room Cleanup**: Whenever a waiting player leaves or disconnects and `room.players.length === 0`, immediately delete the room from both `roomsByName` and `publicWaitingRooms`.
-4. **Password Security**:
+3. **Waiting Room Cleanup**: Whenever a waiting player leaves or disconnects and `room.players.length === 0`, immediately delete the room from both `roomsByName` and `publicWaitingRooms` (clearing all waiting timers).
+4. **System-Triggered Unanimous AI Bot-Fill Vote & Zero-Human Teardown**:
+   - No room-host role is needed. Every waiting room runs two configurable server timers (from `server/src/config.ts`):
+     - `BOT_VOTE_MAX_WAIT_MS` (default `20,000 ms` total wait since room creation)
+     - `BOT_VOTE_IDLE_JOIN_MS` (default `10,000 ms` since room creation or the most recent player join)
+   - Whichever timer fires first opens bot-fill voting (`botVote.active = true`) and broadcasts `bot_vote_updated` (`newlyOpened: true`) to all seated humans (including solo 1-human rooms).
+   - If a new human joins after voting is already open, they immediately see the open prompt via `room_joined`, existing locked-in votes remain intact, and the required vote denominator increases dynamically (e.g., `X/7` → `X/8`).
+   - If a human leaves during an active vote, their vote (if any) is removed; if all remaining seated humans have already voted yes, the match starts immediately with bots filling the open seats.
+   - If human joiners fill the room to full capacity (`N = 0`), the match starts immediately with zero bots without waiting for votes.
+   - Server-spawned bots execute the exact same isolated `@cube4/shared` AI engine (`decideBotAction`, `sampleTurnDelayMs`, `sampleCutDelayMs`) as Offline Mode.
+   - Whenever 0 active (`playing`) or spectating (`won` still attached) human sessions remain in an active match, the server immediately clears all turn and bot timers and deletes the room so no zombie bot-only matches run.
+5. **Password Security**:
    - Store passwords in memory as salted SHA-256 hashes (`salt + crypto.scryptSync` or `crypto.createHash('sha256')` with per-room random 16-byte salt) and verify via `crypto.timingSafeEqual`.
    - Never log raw passwords in console output, error objects, or debug traces.
 

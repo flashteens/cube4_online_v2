@@ -14,6 +14,7 @@ import {
   type RngIntFn,
 } from './card.js';
 import type {
+  BotFillVoteState,
   EliminationReason,
   ErrorCode,
   FinalRankingEntry,
@@ -31,6 +32,8 @@ export interface SeatState {
   hand: number[];
   status: PlayerStatus;
   rank: number | null;
+  isBot: boolean;
+  botIndex: number | null;
 }
 
 export type PlayCardOutcome =
@@ -148,6 +151,7 @@ export class MatchEngine {
   addWaitingPlayer(
     playerId: number,
     nickname: string | null,
+    options?: { isBot?: boolean; botIndex?: number | null },
   ): { ok: true; readyToStart: boolean } | { ok: false; code: ErrorCode; messageKey: string } {
     if (this.phase !== 'waiting') {
       return { ok: false, code: 'ROOM_FULL', messageKey: 'errors.roomFull' };
@@ -165,6 +169,8 @@ export class MatchEngine {
       hand: [],
       status: 'waiting',
       rank: null,
+      isBot: Boolean(options?.isBot),
+      botIndex: options?.botIndex ?? null,
     };
     this.seats.push(seat);
     this.seatMap.set(playerId, seat);
@@ -456,6 +462,7 @@ export class MatchEngine {
       cardCount: s.status === 'playing' ? s.hand.length : 0,
       status: s.status,
       rank: s.rank,
+      ...(s.isBot ? { isBot: true, botIndex: s.botIndex ?? undefined } : {}),
     }));
   }
 
@@ -468,6 +475,7 @@ export class MatchEngine {
         nickname: s.nickname,
         rank: s.rank!,
         outcome: s.status === 'won' ? 'won' : s.status === 'forfeited' ? 'forfeited' : 'lost',
+        ...(s.isBot ? { isBot: true, botIndex: s.botIndex ?? undefined } : {}),
       }));
   }
 
@@ -476,12 +484,14 @@ export class MatchEngine {
     hasPassword: boolean,
     turnDeadlineMs: number | null,
     turnDurationMs: number,
+    botVote?: BotFillVoteState,
   ): RoomSnapshot {
     return {
       roomName,
       capacity: this.capacity,
       hasPassword,
       phase: this.phase,
+      ...(botVote ? { botVote } : {}),
       players: this.buildPublicPlayers(),
       tableCard: this.tableCard,
       tableCardWasWild: this.tableCardWasWild,

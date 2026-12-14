@@ -62,7 +62,8 @@ export const App: React.FC = () => {
   const [roomSearch, setRoomSearch] = useState('');
   const [joinRoomInput, setJoinRoomInput] = useState('');
   const [createRoomName, setCreateRoomName] = useState('');
-  const [createCapacity, setCreateCapacity] = useState(4);
+  const [createCapacityInput, setCreateCapacityInput] = useState('4');
+  const capacitySelectOnMouseUpRef = useRef(false);
   const [createUsePassword, setCreateUsePassword] = useState(false);
   const [createPassword, setCreatePassword] = useState('');
   const [passwordModalRoom, setPasswordModalRoom] = useState<string | null>(null);
@@ -166,11 +167,35 @@ export const App: React.FC = () => {
     }
   }, [scene, isPaused]);
 
-  // Helper to resolve readable player name
-  const displayPlayerName = useCallback((playerId: number, snap: RoomSnapshot | null): string => {
-    const found = snap?.players.find((pl) => pl.id === playerId);
-    if (found?.nickname) return `${found.nickname} (#${playerId})`;
-    return `#${playerId}`;
+  // Helper to resolve readable player label (unified 🤖 Bot N for both online & offline)
+  const formatPlayerLabel = useCallback(
+    (player: { id: number; nickname: string | null; isBot?: boolean; botIndex?: number }): string => {
+      if (player.isBot) {
+        return `🤖 ${t('offline.botName', { num: player.botIndex ?? player.id })}`;
+      }
+      if (player.nickname) return player.nickname;
+      return `#${player.id}`;
+    },
+    [t],
+  );
+
+  const displayPlayerName = useCallback(
+    (playerId: number, snap: RoomSnapshot | null): string => {
+      const found = snap?.players.find((pl) => pl.id === playerId);
+      if (found) {
+        if (found.isBot || found.nickname) {
+          return `${formatPlayerLabel(found)} (#${playerId})`;
+        }
+      }
+      return `#${playerId}`;
+    },
+    [formatPlayerLabel],
+  );
+
+  const normalizeCapacity = useCallback((raw: string): number => {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (Number.isNaN(parsed)) return MIN_PLAYERS;
+    return Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, parsed));
   }, []);
 
   // Countdown tick effect (only when it is MY turn during active match)
@@ -347,6 +372,13 @@ export const App: React.FC = () => {
             } else {
               audioEngine.playSfx('EJ');
               setWaitingFeed([]);
+              if (msg.payload.room.botVote?.active) {
+                setTimeout(() => {
+                  if (sceneRef.current === 'waiting') {
+                    audioEngine.playSfx('KG');
+                  }
+                }, 180);
+              }
             }
           }
           break;
@@ -359,6 +391,7 @@ export const App: React.FC = () => {
             const exists = prev.players.some((pl) => pl.id === msg.payload.player.id);
             return {
               ...prev,
+              botVote: msg.payload.botVote ?? prev.botVote,
               players: exists ? prev.players : [...prev.players, msg.payload.player],
             };
           });
@@ -376,11 +409,30 @@ export const App: React.FC = () => {
             prev
               ? {
                   ...prev,
+                  botVote: msg.payload.botVote ?? prev.botVote,
                   players: prev.players.filter((pl) => pl.id !== msg.payload.playerId),
                 }
               : prev,
           );
           setWaitingFeed((prev) => [t('waiting.playerLeft', { name: leaverName }), ...prev].slice(0, 6));
+          break;
+        }
+
+        case 'bot_vote_updated': {
+          if (msg.payload.newlyOpened) {
+            audioEngine.playSfx('KG');
+          }
+          setRoom((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  botVote: {
+                    active: msg.payload.active,
+                    agreedPlayerIds: msg.payload.agreedPlayerIds,
+                  },
+                }
+              : prev,
+          );
           break;
         }
 
@@ -787,7 +839,6 @@ export const App: React.FC = () => {
     const virtual = new OfflineVirtualServer(
       offlineCount,
       cleanNick || null,
-      (num) => t('offline.botName', { num }),
       t('offline.roomName'),
     );
     transportRef.current = virtual;
@@ -846,11 +897,13 @@ export const App: React.FC = () => {
       pushToast(t('lobby.passwordTooShort'));
       return;
     }
+    const normalizedCapacity = normalizeCapacity(createCapacityInput);
+    setCreateCapacityInput(String(normalizedCapacity));
     transportRef.current?.send({
       type: 'create_room',
       payload: {
         roomName: name,
-        capacity: createCapacity,
+        capacity: normalizedCapacity,
         ...(createUsePassword ? { password: createPassword } : {}),
       },
     });
@@ -1266,15 +1319,31 @@ export const App: React.FC = () => {
                         {t('lobby.capacityLabel')}
                       </label>
                       <input
-                        type="number"
-                        min={MIN_PLAYERS}
-                        max={MAX_PLAYERS}
-                        value={createCapacity}
-                        onChange={(e) =>
-                          setCreateCapacity(
-                            Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, Number(e.target.value) || 2)),
-                          )
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={3}
+                        value={createCapacityInput}
+                        onFocus={(e) => {
+                          capacitySelectOnMouseUpRef.current = true;
+                          const el = e.currentTarget;
+                          el.select();
+                          requestAnimationFrame(() => el.select());
+                        }}
+                        onMouseUp={(e) => {
+                          if (capacitySelectOnMouseUpRef.current) {
+                            e.preventDefault();
+                            e.currentTarget.select();
+                            capacitySelectOnMouseUpRef.current = false;
+                          }
+                        }}
+                        onChange={(e) => {
+                          setCreateCapacityInput(e.target.value.replace(/[^\d]/g, ''));
+                        }}
+                        onBlur={() => {
+                          capacitySelectOnMouseUpRef.current = false;
+                          setCreateCapacityInput(String(normalizeCapacity(createCapacityInput)));
+                        }}
                         className="w-full rounded-xl border border-slate-600 bg-slate-900 px-3 py-2 text-sm font-bold text-amber-300 focus:border-cyan-400 focus:outline-none"
                       />
                     </div>
@@ -1320,54 +1389,106 @@ export const App: React.FC = () => {
         )}
 
         {/* === WAITING ROOM === */}
-        {scene === 'waiting' && room && (
-          <div className="flex h-full flex-col items-center justify-center p-4">
-            <div className="w-full max-w-xl rounded-3xl border-2 border-cyan-300/70 bg-gradient-to-b from-sky-800/80 to-blue-950/90 p-6 sm:p-8 shadow-2xl text-center">
-              <h1 className="text-2xl sm:text-3xl font-black text-amber-300">{t('waiting.title')}</h1>
-              <div className="mt-4 rounded-xl border border-cyan-400/40 bg-[#020B4A] py-4 px-4">
-                <p className="text-xl sm:text-2xl font-extrabold text-cyan-200">
-                  {t('waiting.missing', { missing: room.capacity - room.players.length })}
-                </p>
-              </div>
-
-              {/* Seated Players Pills */}
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {room.players.map((pl) => (
-                  <span
-                    key={pl.id}
-                    className={`rounded-full px-3 py-1 text-xs font-bold border ${
-                      pl.id === myPlayerId
-                        ? 'bg-amber-400/20 border-amber-300 text-amber-200'
-                        : 'bg-slate-900/70 border-sky-400/40 text-sky-200'
-                    }`}
-                  >
-                    {pl.nickname ? `${pl.nickname} (#${pl.id})` : `#${pl.id}`}
-                  </span>
-                ))}
-              </div>
-
-              {/* Live Join/Leave Feed */}
-              {waitingFeed.length > 0 && (
-                <div className="mt-4 rounded-xl bg-slate-950/50 p-2.5 text-xs text-sky-200 space-y-1 max-h-24 overflow-y-auto">
-                  {waitingFeed.map((line, i) => (
-                    <div key={i}>{line}</div>
-                  ))}
+        {scene === 'waiting' && room && (() => {
+          const missingCount = Math.max(0, room.capacity - room.players.length);
+          const totalSeated = room.players.length;
+          const botVote = room.botVote;
+          const agreedIds = botVote?.agreedPlayerIds ?? [];
+          const agreedCount = agreedIds.length;
+          const hasVoted = myPlayerId !== null && agreedIds.includes(myPlayerId);
+          return (
+            <div className="flex h-full flex-col items-center justify-center p-4 overflow-y-auto">
+              <div className="w-full max-w-xl rounded-3xl border-2 border-cyan-300/70 bg-gradient-to-b from-sky-800/80 to-blue-950/90 p-6 sm:p-8 shadow-2xl text-center">
+                <h1 className="text-2xl sm:text-3xl font-black text-amber-300">{t('waiting.title')}</h1>
+                <div className="mt-4 rounded-xl border border-cyan-400/40 bg-[#020B4A] py-4 px-4">
+                  <p className="text-xl sm:text-2xl font-extrabold text-cyan-200">
+                    {t('waiting.missing', { missing: missingCount })}
+                  </p>
                 </div>
-              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playSfx('KB');
-                  transportRef.current?.send({ type: 'leave_room', payload: {} });
-                }}
-                className="mt-6 rounded-full bg-rose-600 hover:bg-rose-500 px-6 py-2.5 text-sm font-bold text-white shadow cursor-pointer"
-              >
-                {t('waiting.leaveRoom')}
-              </button>
+                {/* System-Triggered Unanimous AI Bot-Fill Voting Banner */}
+                {botVote?.active && missingCount > 0 && (
+                  <div className="mt-4 rounded-2xl border-2 border-emerald-300/80 bg-gradient-to-r from-emerald-950/90 via-teal-950/90 to-cyan-950/90 p-4 shadow-lg">
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+                      <p className="text-xs sm:text-sm font-bold text-emerald-100 text-center sm:text-left leading-relaxed">
+                        🤖 {t('waiting.botVotePrompt', { missing: missingCount })}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={hasVoted}
+                        onClick={() => {
+                          if (hasVoted) return;
+                          audioEngine.playSfx('KW');
+                          transportRef.current?.send({ type: 'vote_fill_bots', payload: {} });
+                        }}
+                        className={`shrink-0 rounded-full px-5 py-2 text-xs sm:text-sm font-black shadow transition ${
+                          hasVoted
+                            ? 'border border-slate-500/60 bg-slate-700/80 text-slate-300 cursor-not-allowed'
+                            : 'border border-emerald-200 bg-gradient-to-r from-emerald-400 to-teal-400 text-slate-950 hover:brightness-110 active:scale-95 cursor-pointer'
+                        }`}
+                      >
+                        {hasVoted
+                          ? `✓ ${t('waiting.botVoteAgreedBtn', { agreed: agreedCount, total: totalSeated })}`
+                          : t('waiting.botVoteAgreeBtn', { agreed: agreedCount, total: totalSeated })}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Seated Players Pills */}
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {room.players.map((pl) => {
+                    const voted = Boolean(botVote?.active && agreedIds.includes(pl.id));
+                    return (
+                      <span
+                        key={pl.id}
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold border ${
+                          pl.id === myPlayerId
+                            ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                            : 'bg-slate-900/70 border-sky-400/40 text-sky-200'
+                        }`}
+                      >
+                        <span>
+                          {pl.isBot || pl.nickname
+                            ? `${formatPlayerLabel(pl)} (#${pl.id})`
+                            : `#${pl.id}`}
+                        </span>
+                        {voted && (
+                          <span
+                            className="text-emerald-300 font-black"
+                            title={t('waiting.botVoteAgreedBadge')}
+                          >
+                            ✓
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {/* Live Join/Leave Feed */}
+                {waitingFeed.length > 0 && (
+                  <div className="mt-4 rounded-xl bg-slate-950/50 p-2.5 text-xs text-sky-200 space-y-1 max-h-24 overflow-y-auto">
+                    {waitingFeed.map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playSfx('KB');
+                    transportRef.current?.send({ type: 'leave_room', payload: {} });
+                  }}
+                  className="mt-6 rounded-full bg-rose-600 hover:bg-rose-500 px-6 py-2.5 text-sm font-bold text-white shadow cursor-pointer"
+                >
+                  {t('waiting.leaveRoom')}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* === OFFLINE SETUP === */}
         {scene === 'offline_setup' && (
@@ -1507,7 +1628,7 @@ export const App: React.FC = () => {
                     #{inspectedInfo.player.id}
                   </span>
                   <span className="font-extrabold text-amber-300 whitespace-nowrap">
-                    {inspectedInfo.player.nickname || `#${inspectedInfo.player.id}`}
+                    {formatPlayerLabel(inspectedInfo.player)}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 text-cyan-200 whitespace-nowrap">
@@ -1751,8 +1872,13 @@ export const App: React.FC = () => {
                             {t('summary.rankBadge', { rank: entry.rank })}
                           </span>
                           <span>
-                            {entry.nickname
-                              ? `${entry.nickname} (#${entry.playerId})`
+                            {entry.isBot || entry.nickname
+                              ? `${formatPlayerLabel({
+                                  id: entry.playerId,
+                                  nickname: entry.nickname,
+                                  isBot: entry.isBot,
+                                  botIndex: entry.botIndex,
+                                })} (#${entry.playerId})`
                               : `#${entry.playerId}`}
                           </span>
                         </span>

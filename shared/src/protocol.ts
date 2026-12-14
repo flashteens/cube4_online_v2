@@ -47,6 +47,7 @@ export type ErrorCode =
   | 'INVALID_CARD'
   | 'CARD_NOT_IN_HAND'
   | 'WILD_DECLARATION_REQUIRED'
+  | 'BOT_VOTE_NOT_OPEN'
   | 'UNSUPPORTED_FEATURE'
   | 'INTERNAL_ERROR';
 
@@ -56,6 +57,8 @@ export interface PublicPlayerInfo {
   cardCount: number;
   status: PlayerStatus;
   rank: number | null;
+  isBot?: boolean;
+  botIndex?: number;
 }
 
 export interface RoomSummary {
@@ -65,11 +68,17 @@ export interface RoomSummary {
   createdAt: number;
 }
 
+export interface BotFillVoteState {
+  active: boolean;
+  agreedPlayerIds: number[];
+}
+
 export interface RoomSnapshot {
   roomName: string;
   capacity: number;
   hasPassword: boolean;
   phase: RoomPhase;
+  botVote?: BotFillVoteState;
   players: PublicPlayerInfo[];
   tableCard: number | null;
   tableCardWasWild: boolean;
@@ -89,6 +98,8 @@ export interface FinalRankingEntry {
   nickname: string | null;
   rank: number;
   outcome: 'won' | 'lost' | 'forfeited';
+  isBot?: boolean;
+  botIndex?: number;
 }
 
 // --- Client-to-Server (C2S) Schemas ---
@@ -131,6 +142,11 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('leave_room'),
+    requestId: RequestIdSchema,
+    payload: z.object({}).default({}),
+  }),
+  z.object({
+    type: z.literal('vote_fill_bots'),
     requestId: RequestIdSchema,
     payload: z.object({}).default({}),
   }),
@@ -229,6 +245,7 @@ export type ServerMessage =
       payload: {
         player: PublicPlayerInfo;
         playerCount: number;
+        botVote?: BotFillVoteState;
       };
     }
   | {
@@ -236,6 +253,15 @@ export type ServerMessage =
       payload: {
         playerId: number;
         playerCount: number;
+        botVote?: BotFillVoteState;
+      };
+    }
+  | {
+      type: 'bot_vote_updated';
+      payload: {
+        active: boolean;
+        agreedPlayerIds: number[];
+        newlyOpened?: boolean;
       };
     }
   | {

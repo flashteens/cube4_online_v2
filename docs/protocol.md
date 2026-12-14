@@ -46,6 +46,8 @@ export interface PublicPlayerInfo {
   cardCount: number;         // 0..N during game; 0 while waiting
   status: PlayerStatus;
   rank: number | null;       // 1..maxPlayers once decided, else null
+  isBot?: boolean;           // true for AI-controlled seats (online fill-with-bots & offline)
+  botIndex?: number;         // 1-based bot number for localized display (e.g., "🤖 Bot 1")
 }
 
 export interface RoomSummary {
@@ -55,11 +57,17 @@ export interface RoomSummary {
   createdAt: number;         // epoch ms
 }
 
+export interface BotFillVoteState {
+  active: boolean;           // true once server wait timer opens AI bot-fill voting
+  agreedPlayerIds: number[]; // Player IDs who have locked in an "Agree" vote
+}
+
 export interface RoomSnapshot {
   roomName: string;
   capacity: number;
   hasPassword: boolean;
   phase: 'waiting' | 'playing' | 'finished';
+  botVote?: BotFillVoteState;  // Present in waiting phase to track system-triggered bot-fill vote
   players: PublicPlayerInfo[]; // Ordered counterclockwise by seat index
   tableCard: number | null;    // 0..63 or null when table is empty
   tableCardWasWild: boolean;
@@ -86,6 +94,7 @@ export interface SystemBroadcastItem {
 | `create_room` | `LOBBY` | `{ roomName: string, capacity: number, password?: string }` | Atomically creates a room and seats the creator. `roomName`: trimmed 1–32 chars; `capacity`: integer `2..20`; `password`: optional, if provided must be `6..32` chars. |
 | `join_room` | `LOBBY` | `{ roomName: string, password?: string }` | Joins an existing waiting room by exact trimmed name. If password-protected and omitted, server returns `ROOM_PASSWORD_REQUIRED`. |
 | `leave_room` | `WAITING`, `POST_GAME` | `{}` | Leaves the waiting room (or exits post-game summary) and returns the socket to `LOBBY` without disconnecting. |
+| `vote_fill_bots` | `WAITING` (when `botVote.active === true`) | `{}` | Locks in the player's vote to fill all remaining open seats with AI bots. Once all currently seated humans agree, the server immediately adds bots (`isBot: true`) and starts the match. Returns `BOT_VOTE_NOT_OPEN` if sent before the server opens voting. |
 | `play_card` | `PLAYING` | `{ handCardCode: number, declaredCardCode?: number }` | Plays a card from hand. `handCardCode` is `0..63` (regular) or `64` (WILD). If `handCardCode === 64`, `declaredCardCode` (`0..63`) is **required**. |
 | `pass_turn` | `PLAYING` | `{}` | Voluntarily passes on your own turn. |
 | `give_up` | `PLAYING` | `{}` | Voluntarily forfeits the current match (assigned `nextLoserRank--`). Moves player to `POST_GAME` (connection stays open). |
@@ -108,8 +117,9 @@ export interface SystemBroadcastItem {
 | `player_nickname_changed` | Room peers | `{ playerId: number, nickname: string \| null }` |
 | `room_list` | Requester | `{ rooms: RoomSummary[], totalCount: number }` |
 | `room_joined` | Creator / Joiner | `{ room: RoomSnapshot, isCreator: boolean }` |
-| `room_player_joined` | Other room members | `{ player: PublicPlayerInfo, playerCount: number }` |
-| `room_player_left` | Other room members | `{ playerId: number, playerCount: number }` |
+| `room_player_joined` | Other room members | `{ player: PublicPlayerInfo, playerCount: number, botVote?: BotFillVoteState }` (preserves existing votes as denominator increases) |
+| `room_player_left` | Other room members | `{ playerId: number, playerCount: number, botVote?: BotFillVoteState }` (removes leaver's vote; triggers bot-fill start if remaining players are unanimous) |
+| `bot_vote_updated` | All waiting room members | `{ active: boolean, agreedPlayerIds: number[], newlyOpened?: boolean }` (pushed when wait timer opens voting or when a player agrees) |
 | `left_room` | Requester | `{}` (confirms return to `LOBBY`) |
 | `system_broadcast` | All connected clients | `{ item: SystemBroadcastItem }` (live push from Admin API) |
 
@@ -121,7 +131,7 @@ export interface SystemBroadcastItem {
 | `card_played` | Each room member (`drawnCardCode` included **ONLY** for `actorId`) | `{ actorId: number, action: 'match' \| 'half_match' \| 'cut', playedCardCode: number, wasWild: boolean, actorCardCount: number, drawnCardCode?: number, nextTurnPlayerId: number \| null, turnDeadlineMs: number \| null, winnerRank?: number, interceptedPlayerId?: number \| null }` |
 | `turn_passed` | All room members | `{ actorId: number, reason: 'manual' \| 'timeout', generatedCardCode: number, nextTurnPlayerId: number, turnDeadlineMs: number }` |
 | `player_eliminated` | All room members | `{ playerId: number, reason: 'give_up' \| 'disconnect', rank: number, nextTurnPlayerId: number \| null, turnDeadlineMs: number \| null }` |
-| `game_over` | All room members | `{ rankings: Array<{ playerId: number, nickname: string \| null, rank: number, outcome: 'won' \| 'lost' \| 'forfeited' }>, lastStandingWinnerId?: number }` |
+| `game_over` | All room members | `{ rankings: Array<{ playerId: number, nickname: string \| null, rank: number, outcome: 'won' \| 'lost' \| 'forfeited', isBot?: boolean, botIndex?: number }>, lastStandingWinnerId?: number }` |
 | `state_sync` | Requester | `{ room: RoomSnapshot, yourHand: number[] }` |
 | `error` | Requester | `{ code: ErrorCode, messageKey: string, params?: Record<string, string \| number> }` |
 
@@ -150,6 +160,7 @@ export interface SystemBroadcastItem {
 | `INVALID_CARD` | Player's card has 0 common features with `tableCard` on their turn. |
 | `CARD_NOT_IN_HAND` | Played card (or WILD card) is not in the player's current hand. |
 | `WILD_DECLARATION_REQUIRED` | Played a WILD card without a valid `declaredCardCode` (`0..63`). |
+| `BOT_VOTE_NOT_OPEN` | Player sent `vote_fill_bots` before the waiting room's bot-fill vote prompt was opened by the server. |
 | `UNSUPPORTED_FEATURE` | Reserved Post-MVP command invoked in v2.0. |
 | `INTERNAL_ERROR` | Unexpected server invariant violation. |
 

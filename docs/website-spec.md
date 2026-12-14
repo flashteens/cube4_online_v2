@@ -92,8 +92,8 @@ Organized into clean expandable accordions — strictly scoped to the Node.js We
   5. *Can I pause a match halfway?* → Explains Offline Mode Pause (`X` button) vs. Online Mode continuous real-time play.
 - **Rooms & Connectivity**
   6. *Why isn't my friend's room showing up in the room browser?* → Password-protected rooms are intentionally hidden from the public list (join directly by exact room name + password), or the room may have already started/closed.
-  7. *Why did I get "Room not found" when typing a room name?* → Explains exact case/spacing matching (leading/trailing spaces are trimmed automatically) and automatic deletion when all waiting players leave.
-  8. *Can I connect to a self-hosted Cube4 server?* → Explains the Custom Server URL option in `play/`'s Server Settings.
+  7. *Can I connect to a self-hosted Cube4 server?* → Explains the Custom Server URL option in `play/`'s Server Settings.
+  8. *What if my online room doesn't have enough human players to start?* → Explains the system-triggered unanimous AI bot-fill vote (opens after 20s total wait or 10s idle without a new joiner; requires all seated humans to agree; preserves existing votes when newcomers join; starts immediately with zero bots if human seats fill up; uses the exact same fair AI as Offline Mode).
 - **Offline AI Mode**
   9. *Do AI bots cheat, peek at my hand, or collude with each other?* → Explains strict information isolation (each AI sees only its own hand, table card, and turn flag) and identical card probabilities.
   10. *Do AI bots play unrealistically fast?* → Explains human-like reaction windows (`1.5–5s` normal turn, `>2s` Cut reaction).

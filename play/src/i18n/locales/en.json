@@ -77,6 +77,10 @@
   "waiting.title": "Waiting for other players to join...",
   "waiting.missing": "Waiting for {missing} more player(s)!",
   "waiting.leaveRoom": "Leave Room",
+  "waiting.botVotePrompt": "{missing} seat(s) still open — click below to vote for AI bots to fill in",
+  "waiting.botVoteAgreeBtn": "Agree to Add AI Bots ({agreed}/{total})",
+  "waiting.botVoteAgreedBtn": "Agreed — Waiting for Others ({agreed}/{total})",
+  "waiting.botVoteAgreedBadge": "Voted to fill with AI",
   "waiting.playerJoined": "{name} joined the room",
   "waiting.playerLeft": "{name} left the room",
   "waiting.roomCreated": "Room \"{roomName}\" created. Waiting for players...",
@@ -177,5 +181,8 @@
   "errors.invalidCard": "Card shares 0 features with the table card",
   "errors.cardNotInHand": "Selected card is not in your hand",
   "errors.wildDeclarationRequired": "Choose a target card before playing a WILD card",
+  "errors.botVoteNotOpen": "AI bot-fill voting is not open yet",
+  "errors.cannotFillBotsNow": "Cannot vote for AI bots right now",
+  "errors.roomAlreadyFull": "Room is already full",
   "errors.unsupportedFeature": "This feature is not available yet"
 }

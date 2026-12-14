@@ -49,7 +49,7 @@ export const App: React.FC = () => {
     },
     {
       title: t('faq.catOnline'),
-      items: ['6', '7'],
+      items: ['6', '7', '10'],
     },
     {
       title: t('faq.catOffline'),

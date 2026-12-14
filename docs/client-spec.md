@@ -79,6 +79,8 @@ flowchart LR
   4. Bottom Area: Thumb-friendly Fan Hand with touch-preview lift before release (or single tap to play)
   5. Compact Footer Bar (Mute + Language)
 - All text inputs (Nickname, Room Name, Password, Custom Server URL) live in native React modal forms so mobile virtual keyboards never obscure the input field.
+- **Create-Room Player Capacity Input**: Selects all text automatically upon focus/click (desktop & mobile) and permits free editing (including clearing with Backspace), applying numeric normalization (`clamp(2..20)`) only on blur or form submission.
+- **Waiting Room System-Triggered AI Bot-Fill Vote**: There is no host role. Once the server opens bot-fill voting (20s total wait or 10s idle since last join), an inline emerald banner appears inside the waiting room (`KG` SFX) displaying `"目前尚缺 N 位玩家，點擊按鈕可投票由電腦補位"` alongside a one-way vote button (`"同意加入電腦 (X/Y)"`, plays `KW` SFX on click and locks into disabled `"✓ 已同意，等待其他玩家 (X/Y)"`). New joiners immediately receive the prompt while existing votes stay preserved (`X/7` → `X/8`), and unanimous agreement fills the missing seats with AI bots and starts right away. Both online and offline AI bots render consistently with a `🤖` prefix and localized label (`🤖 電腦 N` / `🤖 Bot N`).
 
 ---
 
@@ -217,9 +219,9 @@ All 38 SFX are loaded uniformly as `.mp3` files from `assets/sfx/` into decoded 
 | `HP` | `_hp_hit_med.mp3` *(normalized from `_hp hit_med.mp3`)* | Existing | Pointer down on the 2.5D Player Wheel |
 | `HR` | `_hr.mp3` | **Synthesized** | Pointer up / release on the 2.5D Player Wheel |
 | `KB` | `_kb.mp3` | Existing | Standard UI button click |
-| `KG` | `_kg.mp3` | Existing | Clicking/playing a regular card from your hand |
+| `KG` | `_kg.mp3` | Existing | (a) Clicking/playing a regular card from your hand; OR (b) Waiting-room AI bot-fill vote prompt first appears |
 | `KP` | `_kp.mp3` | Existing | Pausing the game in Offline Mode |
-| `KW` | `_kw.mp3` | Existing | Confirming and playing a WILD card from the WILD picker |
+| `KW` | `_kw.mp3` | Existing | (a) Confirming and playing a WILD card from the WILD picker; OR (b) Clicking "Agree to Add AI Bots" in the waiting room |
 | `PC` | `_pc.mp3` | Existing | It was your turn, another player Cut you, and the turn moved to someone else |
 | `PK` | `_pk.mp3` | Existing | Another player plays a **Match** |
 | `PL` | `_pl.mp3` | **Synthesized** | Another player forfeits/disconnects while ≥ 2 active players remain |

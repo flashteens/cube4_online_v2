@@ -107,6 +107,8 @@
   "faq.a8": "Never. Each AI bot is strictly isolated in code and receives only three inputs: its own hand, the visible table card, and whether it is its turn. Bots draw from the exact same infinite deck probabilities as human players.",
   "faq.q9": "Do AI bots play unrealistically fast?",
   "faq.a9": "No. Bots wait 1.5 to 5 seconds (averaging ~2.5–2.8 seconds) on their own turn, and always over 2 seconds (averaging 3–4 seconds) before executing an out-of-turn Cut, giving human players a fair and clear reaction window.",
+  "faq.q10": "What if my online room doesn't have enough human players to start?",
+  "faq.a10": "After 20 seconds of total waiting or 10 seconds without a new player joining, the server automatically shows an AI bot-fill vote prompt to everyone in the waiting room. Once all currently seated human players click Agree (e.g., 7/7 — if a new player joins, existing votes stay locked and the tally updates to X/8 until everyone agrees), the remaining open seats are filled with AI bots and the match starts immediately. If human players fill every seat before the vote finishes, the match starts right away with no bots. Online bots are labeled 🤖 Bot N and run the exact same fair, independent AI logic as Offline Mode.",
 
   "footer.credit": "Cube4 Online — Created by FlashTeens",
   "footer.license": "Open Source • BSD 3-Clause License (Provisional)",

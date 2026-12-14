@@ -77,6 +77,10 @@
   "waiting.title": "等待其他人加入此房間中...",
   "waiting.missing": "此房間尚缺 {missing} 人！",
   "waiting.leaveRoom": "離開房間",
+  "waiting.botVotePrompt": "目前尚缺 {missing} 位玩家，點擊按鈕可投票由電腦補位",
+  "waiting.botVoteAgreeBtn": "同意加入電腦 ({agreed}/{total})",
+  "waiting.botVoteAgreedBtn": "已同意，等待其他玩家 ({agreed}/{total})",
+  "waiting.botVoteAgreedBadge": "已同意電腦補位",
   "waiting.playerJoined": "{name} 加入了房間",
   "waiting.playerLeft": "{name} 離開了房間",
   "waiting.roomCreated": "已建立房間「{roomName}」，等待玩家加入...",
@@ -177,5 +181,8 @@
   "errors.invalidCard": "這張牌與桌面牌沒有任何共同特徵，無法出牌",
   "errors.cardNotInHand": "您的手牌中沒有這張牌",
   "errors.wildDeclarationRequired": "出萬用牌前必須先選擇變身目標",
+  "errors.botVoteNotOpen": "目前尚未開放電腦補位投票",
+  "errors.cannotFillBotsNow": "目前狀態無法進行電腦補位投票",
+  "errors.roomAlreadyFull": "房間已經滿員，無需補入電腦玩家",
   "errors.unsupportedFeature": "此功能尚未開放"
 }

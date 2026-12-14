@@ -42,7 +42,6 @@ export class OfflineVirtualServer implements IGameTransport {
   constructor(
     private readonly playerCount: number,
     private readonly humanNickname: string | null,
-    private readonly formatBotName: (num: number) => string,
     roomName: string,
   ) {
     this.roomName = roomName;
@@ -66,7 +65,7 @@ export class OfflineVirtualServer implements IGameTransport {
 
     this.engine.addWaitingPlayer(this.humanId, this.humanNickname);
     for (let i = 1; i < this.playerCount; i++) {
-      this.engine.addWaitingPlayer(i, this.formatBotName(i));
+      this.engine.addWaitingPlayer(i, null, { isBot: true, botIndex: i });
     }
 
     this.engine.startGame();
